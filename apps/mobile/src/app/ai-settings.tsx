@@ -1,0 +1,220 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { router } from "expo-router";
+import { Icon } from "@/components/ui/icon";
+import { V15Button, V15Card, V15Header, V15IconButton, V15Note, V15Scroll, V15Section } from "@/components/v15/v15-ui";
+import { useV15 } from "@/components/v15/v15-theme";
+import {
+  DEFAULT_AI_BASE_URL,
+  DEFAULT_AI_MODEL,
+  clearAiKey,
+  loadAiStatus,
+  saveAiConfig,
+} from "@/lib/ai/secure-ai-config";
+import { haptics } from "@/lib/haptics";
+import { typography } from "@/theme/tokens";
+
+/**
+ * AI 识图设置（三级页）。
+ *
+ * 密钥只写入 iOS Keychain / Android Keystore（expo-secure-store），
+ * 不进入同步队列、不上传学习工作台服务器、不写日志。
+ */
+export default function AiSettingsScreen() {
+  const p = useV15();
+  const styles = useMemo(() => makeStyles(p), [p]);
+  const [baseUrl, setBaseUrl] = useState(DEFAULT_AI_BASE_URL);
+  const [model, setModel] = useState(DEFAULT_AI_MODEL);
+  const [apiKey, setApiKey] = useState("");
+  const [hasKey, setHasKey] = useState(false);
+  const [showKey, setShowKey] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    const status = await loadAiStatus();
+    setBaseUrl(status.baseUrl);
+    setModel(status.model);
+    setHasKey(status.hasKey);
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 页面进入时从本机安全存储读取配置，属于外部系统订阅
+    void load();
+  }, [load]);
+
+  const goBack = useCallback(() => {
+    if (typeof router.canGoBack === "function" && router.canGoBack()) router.back();
+    else router.replace("/settings" as never);
+  }, []);
+
+  const save = useCallback(async () => {
+    setSaving(true);
+    try {
+      await saveAiConfig({ baseUrl, model, apiKey });
+      haptics.success();
+      setApiKey("");
+      await load();
+      Alert.alert("已保存", "密钥已写入本机安全存储，不会上传云端。");
+    } catch {
+      haptics.error();
+      Alert.alert("保存失败", "本机安全存储不可用，请稍后重试。");
+    } finally {
+      setSaving(false);
+    }
+  }, [apiKey, baseUrl, load, model]);
+
+  const remove = useCallback(() => {
+    Alert.alert("删除本机密钥？", "删除后拍照识别会停止，直到重新填写。", [
+      { text: "取消", style: "cancel" },
+      {
+        text: "删除",
+        style: "destructive",
+        onPress: () => {
+          void (async () => {
+            await clearAiKey();
+            haptics.warning();
+            setApiKey("");
+            setHasKey(false);
+          })();
+        },
+      },
+    ]);
+  }, []);
+
+  return (
+    <View style={{ flex: 1, backgroundColor: p.canvas }}>
+      <V15Scroll p={p}>
+        <V15Header
+          p={p}
+          kicker="AI · LOCAL KEY"
+          title="AI 识图"
+          subtitle="拍照识别睡眠与饮食 · 密钥只存本机"
+          onBack={goBack}
+          actions={<V15IconButton p={p} icon="close" label="关闭" onPress={goBack} size={16} weight="bold" />}
+        />
+
+        <V15Card p={p} style={{ marginTop: 16 }}>
+          <View style={styles.securityHead}>
+            <View style={[styles.securityIcon, { backgroundColor: p.greenSoft }]}>
+              <Icon name="lock" size={19} weight="fill" color={p.green} />
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={[styles.securityTitle, { color: p.ink }]}>密钥只保存在这台手机</Text>
+              <Text style={[styles.securitySub, { color: p.sub }]}>iOS Keychain / Android Keystore</Text>
+            </View>
+            <View style={[styles.chip, { backgroundColor: hasKey ? p.greenSoft : p.card2 }]}>
+              <Text style={[styles.chipText, { color: hasKey ? p.green : p.sub }]}>{hasKey ? "已配置" : "未配置"}</Text>
+            </View>
+          </View>
+
+          {[
+            "不会上传到学习工作台服务器，也不会进入云端同步。",
+            "图片只在你点击识别时，从手机直接发送给你填写的 AI 服务商。",
+            "随时可以删除密钥；删除后不会影响已保存的学习与健康数据。",
+          ].map((line) => (
+            <View key={line} style={styles.bulletRow}>
+              <View style={[styles.bullet, { backgroundColor: p.green }]} />
+              <Text style={[styles.bulletText, { color: p.sub }]}>{line}</Text>
+            </View>
+          ))}
+        </V15Card>
+
+        <V15Section p={p} title="服务配置" right="OpenAI 兼容接口" />
+        <V15Card p={p}>
+          <Text style={[styles.label, { color: p.sub }]}>API Base URL</Text>
+          <TextInput
+            value={baseUrl}
+            onChangeText={setBaseUrl}
+            placeholder={DEFAULT_AI_BASE_URL}
+            placeholderTextColor={p.faint}
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={[styles.input, { backgroundColor: p.card2, borderColor: p.line, color: p.ink }]}
+            accessibilityLabel="AI 服务地址"
+          />
+
+          <Text style={[styles.label, { color: p.sub, marginTop: 14 }]}>模型</Text>
+          <TextInput
+            value={model}
+            onChangeText={setModel}
+            placeholder={DEFAULT_AI_MODEL}
+            placeholderTextColor={p.faint}
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={[styles.input, { backgroundColor: p.card2, borderColor: p.line, color: p.ink }]}
+            accessibilityLabel="AI 模型名"
+          />
+
+          <Text style={[styles.label, { color: p.sub, marginTop: 14 }]}>API Key</Text>
+          <View style={[styles.keyRow, { backgroundColor: p.card2, borderColor: p.line }]}>
+            <TextInput
+              value={apiKey}
+              onChangeText={setApiKey}
+              placeholder={hasKey ? "已保存 · 留空表示不修改" : "sk-…"}
+              placeholderTextColor={p.faint}
+              autoCapitalize="none"
+              autoCorrect={false}
+              secureTextEntry={!showKey}
+              style={[styles.keyInput, { color: p.ink }]}
+              accessibilityLabel="AI API 密钥"
+            />
+            <Pressable
+              onPress={() => setShowKey((value) => !value)}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel={showKey ? "隐藏密钥" : "显示密钥"}
+            >
+              <Text style={[styles.showKey, { color: p.sub }]}>{showKey ? "隐藏" : "显示"}</Text>
+            </Pressable>
+          </View>
+
+          <V15Button p={p} label="保存到本机" icon="check" loading={saving} onPress={() => void save()} style={{ marginTop: 16 }} />
+          {hasKey ? (
+            <Pressable onPress={remove} hitSlop={8} accessibilityRole="button" accessibilityLabel="删除本机 AI 密钥" style={styles.removeRow}>
+              <Text style={[styles.removeText, { color: p.red }]}>删除本机密钥</Text>
+            </Pressable>
+          ) : null}
+        </V15Card>
+
+        <V15Note p={p}>
+          识图结果只会回填到可编辑表单，保存与否由你决定。隐私政策「AI 功能与 API 密钥」一节有完整说明。
+        </V15Note>
+
+        <Pressable
+          onPress={() => router.push("/privacy" as never)}
+          style={[styles.privacyLink, { borderColor: p.line }]}
+          accessibilityRole="button"
+          accessibilityLabel="查看隐私政策"
+        >
+          <Icon name="lock" size={15} weight="regular" color={p.sub} />
+          <Text style={[styles.privacyText, { color: p.sub }]}>查看隐私政策</Text>
+          <Icon name="chevron" size={13} weight="bold" color={p.faint} />
+        </Pressable>
+
+        <View style={{ height: 28 }} />
+      </V15Scroll>
+    </View>
+  );
+}
+
+const makeStyles = (p: ReturnType<typeof useV15>) =>
+  StyleSheet.create({
+    securityHead: { flexDirection: "row", alignItems: "center", gap: 12 },
+    securityIcon: { width: 42, height: 42, borderRadius: 14, alignItems: "center", justifyContent: "center" },
+    securityTitle: { ...typography.callout, fontWeight: "800" },
+    securitySub: { ...typography.micro, marginTop: 2 },
+    chip: { borderRadius: 999, paddingHorizontal: 9, paddingVertical: 4 },
+    chipText: { ...typography.micro, fontWeight: "800" },
+    bulletRow: { flexDirection: "row", alignItems: "flex-start", gap: 8, marginTop: 9 },
+    bullet: { width: 4, height: 4, borderRadius: 2, marginTop: 7 },
+    bulletText: { ...typography.caption, flex: 1, lineHeight: 18 },
+    label: { ...typography.micro, fontWeight: "700", marginBottom: 6 },
+    input: { minHeight: 46, borderRadius: 14, borderWidth: 1, paddingHorizontal: 12, ...typography.caption },
+    keyRow: { minHeight: 46, borderRadius: 14, borderWidth: 1, flexDirection: "row", alignItems: "center", paddingHorizontal: 12, gap: 8 },
+    keyInput: { flex: 1, ...typography.caption, paddingVertical: 10 },
+    showKey: { ...typography.micro, fontWeight: "700" },
+    removeRow: { alignItems: "center", paddingVertical: 12 },
+    removeText: { ...typography.caption, fontWeight: "700" },
+    privacyLink: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 48, borderRadius: 16, borderWidth: 1, paddingHorizontal: 14, marginTop: 12 },
+    privacyText: { ...typography.caption, fontWeight: "600", flex: 1 },
+  });

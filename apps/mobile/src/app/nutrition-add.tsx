@@ -22,6 +22,7 @@ import { mealForNow } from "@/lib/meal-time";
 import { dayLabel, todayAndYesterday } from "@/lib/nutrition-views";
 import { haptics } from "@/lib/haptics";
 import { mealKindLabels } from "@learn-workbench/shared/labels";
+import { AiScanButton } from "@/components/ai/ai-scan-button";
 import type { MealKind } from "@learn-workbench/shared/schemas";
 
 /**
@@ -113,7 +114,31 @@ export default function NutritionAddScreen() {
             actions={<V15IconButton p={p} icon="close" label="关闭" onPress={() => goBack()} size={16} weight="bold" />}
           />
 
-          <V15Card p={p} style={{ marginTop: 16 }}>
+          <View style={{ marginTop: 16 }}>
+            <AiScanButton
+              kind="meal"
+              onResult={(data) => {
+                const numberText = (value: unknown) => {
+                  const n = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
+                  return Number.isFinite(n) ? String(Math.round(n * 10) / 10) : "";
+                };
+                const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+                const mealValue = text(data.meal);
+                if (MEALS.includes(mealValue as MealKind)) setMeal(mealValue as MealKind);
+                setManual({
+                  name: text(data.name) || "识别食物",
+                  unit: text(data.unit) || "份",
+                  kcal: numberText(data.kcal) || "0",
+                  proteinG: numberText(data.proteinG),
+                  carbsG: numberText(data.carbsG),
+                  fatG: numberText(data.fatG),
+                });
+                setShowManual(true);
+              }}
+            />
+          </View>
+
+          <V15Card p={p} style={{ marginTop: 12 }}>
             <Text style={[styles.label, { color: p.sub }]}>餐次</Text>
             <View style={styles.mealRow}>
               {MEALS.map((kind) => {

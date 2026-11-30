@@ -31,6 +31,7 @@ const APP_DIR = path.resolve(__dirname, "..", "app");
 const EXPECTED_ROUTES = [
   "/",
   "/account-security",
+  "/ai-settings",
   "/applications",
   // 2026-11 新增：全屏沉浸式登录 / 注册（我的页与岗位投递共用）
   "/auth",
@@ -67,6 +68,7 @@ const EXPECTED_ROUTES = [
   "/nutrition",
   "/nutrition-add",
   "/phase/[id]",
+  "/privacy",
   "/quiz",
   "/quiz/408",
   "/quiz/408-point",

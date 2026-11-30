@@ -40,6 +40,14 @@
     "plugins": [
       "expo-router",
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "允许访问相册，用于选择健康数据截图或食物照片进行识别。",
+          "cameraPermission": "允许使用相机拍摄健康数据或食物照片进行识别。",
+          "microphonePermission": false
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "backgroundColor": "#F1F4F5",

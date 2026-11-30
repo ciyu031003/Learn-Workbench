@@ -211,7 +211,10 @@ export default function AuthScreen() {
             </Pressable>
 
             <Text style={styles.terms}>
-              {mode === "login" ? "登录" : "注册"}即表示同意本地数据同步到你的云端账号
+              {mode === "login" ? "登录" : "注册"}即表示同意本地数据同步到你的云端账号，并阅读
+              <Text style={styles.termsLink} onPress={() => router.push("/privacy" as never)}>
+                《隐私政策》
+              </Text>
             </Text>
           </View>
 
@@ -360,6 +363,7 @@ const makeStyles = () =>
     ctaPressed: { opacity: 0.86 },
     ctaText: { fontSize: 15, fontWeight: "700", color: "#0B1B27" },
     terms: { fontSize: 10, lineHeight: 14, color: "rgba(255,255,255,0.42)", textAlign: "center" },
+    termsLink: { color: "rgba(168,206,255,0.86)", fontWeight: "700" },
     skip: { alignSelf: "center", paddingVertical: 10, paddingHorizontal: 16 },
     skipText: { fontSize: 12, fontWeight: "600", color: "rgba(255,255,255,0.62)" },
   });

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { useHeaderTopInset } from "@/components/screen-header";
 import {
   ActivityIndicator,
@@ -38,7 +38,6 @@ import {
   APP_VERSION_NAME,
   DOWNLOAD_PAGE_URL,
   ICP_VERIFY_URL,
-  PRIVACY_POLICY_URL,
   clearPendingUpdate,
   readPendingUpdate,
   silentCheckForUpdate,
@@ -52,7 +51,7 @@ import { PressableScale } from "@/components/pressable-scale";
 import { Button, ButtonRow } from "@/components/button";
 import { BottomSheet } from "@/components/bottom-sheet";
 import { DayNightSwitch } from "@/components/day-night-switch";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { AuthSheet } from "@/components/auth-sheet";
 import { ProfileEditSheet } from "@/components/profile-edit-sheet";
 import { useIdentity } from "@/hooks/use-identity";
@@ -64,6 +63,7 @@ import { PageWash } from "@/components/demo/page-wash";
 import { useTheme } from "@/theme";
 import { radius, shadows, spacing, tabularNums, typography } from "@/theme/tokens";
 import { setMotionUserEnabled } from "@/theme/motion";
+import { loadAiStatus } from "@/lib/ai/secure-ai-config";
 
 /**
  * 「我的」页（v3 版式重排 · 2026-11）。
@@ -330,6 +330,24 @@ export default function SettingsScreen() {
   const [authOpen, setAuthOpen] = useState(false);
   const [profileEditOpen, setProfileEditOpen] = useState(false);
   const [heatOpen, setHeatOpen] = useState(true);
+  const [aiReady, setAiReady] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void loadAiStatus()
+        .then((status) => {
+          if (active) setAiReady(status.hasKey);
+        })
+        .catch(() => {
+          if (active) setAiReady(false);
+        });
+      return () => {
+        active = false;
+      };
+    }, [])
+  );
+
   // 手动同步按钮的 loading 跟随引擎状态（v2.1：手动同步已并入引擎 single-flight）
   const busy = engine.syncing;
   const [msg, setMsg] = useState<string | null>(null);
@@ -845,6 +863,20 @@ export default function SettingsScreen() {
               setThemeOpen(true);
             }}
             accessibilityLabel={"外观与主题，当前" + themeLabel + "，点此选择主题"}
+          />
+          <SettingsRow
+            icon="sparkles-outline"
+            iconColor={colors.primary}
+            title="AI 识图"
+            subtitle="密钥仅存本机 · 不上传云端"
+            value={aiReady ? "已配置" : "未配置"}
+            valueColor={aiReady ? colors.success : colors.textMuted}
+            showChevron
+            onPress={() => {
+              haptics.light();
+              router.push("/ai-settings" as never);
+            }}
+            accessibilityLabel="AI 识图设置，密钥仅保存在本机"
           />
           <SettingsRow
             icon="information-circle-outline"
@@ -1431,14 +1463,15 @@ export default function SettingsScreen() {
             title="隐私与数据"
             subtitle="数据只在本机与你的云端账号之间流转"
             showChevron
-            onPress={() => void Linking.openURL(PRIVACY_POLICY_URL).catch(() => {})}
+            onPress={() => router.push("/privacy" as never)}
           />
           <SettingsRow
             icon="document-text-outline"
             iconColor={colors.textSecondary}
             title="隐私政策"
+            subtitle="含 AI 本地密钥说明"
             showChevron
-            onPress={() => void Linking.openURL(PRIVACY_POLICY_URL).catch(() => {})}
+            onPress={() => router.push("/privacy" as never)}
           />
           <SettingsRow
             icon="information-circle-outline"

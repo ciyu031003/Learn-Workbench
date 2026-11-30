@@ -10,6 +10,7 @@ import { normalizeSleepNights, sleepApi, type SleepNight } from "@/lib/sleep-api
 import { isSleepDateKey, normalizeClockInput, parseSleepDurationInput, shiftSleepDate, sleepClockToIso } from "@/lib/sleep-view";
 import { haptics } from "@/lib/haptics";
 import { takeNavPendingParams } from "@/lib/nav-pending";
+import { AiScanButton } from "@/components/ai/ai-scan-button";
 import { todayISO } from "@learn-workbench/shared/dates";
 
 /**
@@ -265,7 +266,37 @@ export default function SleepAddScreen() {
             actions={<V15IconButton p={p} icon="close" label="关闭" onPress={() => goBack()} size={16} weight="bold" />}
           />
 
-          <V15Card p={p} style={{ marginTop: 16 }}>
+          <View style={{ marginTop: 16 }}>
+            <AiScanButton
+              kind="sleep"
+              onResult={(data) => {
+                const number = (value: unknown) => {
+                  const n = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
+                  return Number.isFinite(n) ? Math.round(n) : null;
+                };
+                const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+                const nextDate = text(data.date);
+                if (isSleepDateKey(nextDate)) setDate(nextDate);
+                const durationValue = number(data.durationMin);
+                if (durationValue !== null && durationValue > 0) setDuration(String(durationValue));
+                const bedtimeValue = text(data.bedtime);
+                const wakeValue = text(data.wakeTime);
+                if (/^\d{1,2}:\d{2}$/.test(bedtimeValue)) setBedtime(bedtimeValue);
+                if (/^\d{1,2}:\d{2}$/.test(wakeValue)) setWakeTime(wakeValue);
+                const deepValue = number(data.deepMin);
+                const remValue = number(data.remMin);
+                const awakeValue = number(data.awakeCount);
+                const efficiencyValue = number(data.efficiencyPct);
+                if (deepValue !== null) setDeep(String(deepValue));
+                if (remValue !== null) setRem(String(remValue));
+                if (awakeValue !== null) setAwakeCount(String(awakeValue));
+                if (efficiencyValue !== null) setEfficiency(String(efficiencyValue));
+                setError(null);
+              }}
+            />
+          </View>
+
+          <V15Card p={p} style={{ marginTop: 12 }}>
             <Text style={[styles.label, { color: p.sub }]}>日期</Text>
             <View style={styles.dateRow}>
               {dateChoices.map((key) => {
