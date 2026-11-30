@@ -21,6 +21,7 @@ import { flushPersistWrites, setPersistDiagnosticSink } from "@/lib/persist";
 import { promptPendingCrash } from "@/lib/crash-upload";
 import { UpdateSheet } from "@/components/update-sheet";
 import { GlobalFocusTimer } from "@/components/global-focus-timer";
+import { QuickAddOverlay } from "@/components/v2/quick-add-overlay";
 import { FloatingFocusTimer } from "@/components/floating-focus-timer";
 import { StudyTimeTracker } from "@/components/study-time-tracker";
 import { secureToken } from "@/lib/secure-token";
@@ -403,6 +404,8 @@ function ThemedShell({ tier }: { tier: DeviceTier }) {
         <Stack.Screen name="auth" options={{ animation: "fade", gestureEnabled: false }} />
         <Stack.Screen name="+not-found" />
       </Stack>
+      {/* 根级快捷添加覆盖层：压在所有屏幕/底栏之上，不依赖 Modal 独立窗口 */}
+      <QuickAddOverlay />
       <GlobalFocusTimer />
       <FloatingFocusTimer />
       <StudyTimeTracker />

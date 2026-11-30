@@ -79,6 +79,7 @@ export function CelebrationModal({
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const reduced = useReducedMotion();
   const motionActive = isMotionActive(reduced);
+  const hasAward = award != null;
 
   const appear = useSharedValue(0);
   /**
@@ -97,21 +98,43 @@ export function CelebrationModal({
       return;
     }
     haptics.success();
+    let start: ReturnType<typeof setTimeout> | undefined;
     if (motionActive) {
       /**
        * 一次性淡入 + 轻微上浮，落位即静止。
        * `Easing.back(1.02)` 的过冲幅度 ≈ 2%，肉眼只当作"弹了一下"，不会有第二次回弹。
+       * 延后 50ms 等 RNModal 的 surface 挂载完成，避免 Reanimated 首帧丢失。
        */
-      appear.value = withTiming(1, { duration: 260, easing: Easing.out(Easing.back(1.02)) });
+      start = setTimeout(() => {
+        appear.value = withTiming(1, { duration: 260, easing: Easing.out(Easing.back(1.02)) });
+      }, 50);
     } else {
       appear.value = 1;
     }
-    const t = setTimeout(() => onCloseRef.current(), autoCloseMs);
-    return () => clearTimeout(t);
-  }, [visible, appear, autoCloseMs, motionActive]);
+    /**
+     * Android Fabric + RNModal 偶发：Modal 新 surface 尚未挂上 Reanimated 的 UI 运行时，
+     * `withTiming` 的第一帧不会回写到这张卡上，表现是「只有暗色遮罩、卡片完全不可见」。
+     * 700ms 后强制落到终值：动画正常时这一步是幂等的，异常时保证内容一定出现。
+     */
+    const fallback = setTimeout(() => {
+      appear.value = 1;
+    }, 700);
+    /**
+     * 带 3D 庆祝卡的里程碑需要读完卡上的时间 / 准确率 / 连续天数；
+     * 5 秒左右的自关会把卡片还没看清就收掉，至少留 12 秒，用户仍可点遮罩/按钮提前关。
+     */
+    const closeDelay = hasAward ? Math.max(autoCloseMs, 12_000) : autoCloseMs;
+    const t = setTimeout(() => onCloseRef.current(), closeDelay);
+    return () => {
+      if (start) clearTimeout(start);
+      clearTimeout(fallback);
+      clearTimeout(t);
+    };
+  }, [visible, appear, autoCloseMs, motionActive, hasAward]);
 
   const cardStyle = useAnimatedStyle(() => ({
-    opacity: appear.value,
+    /** 卡片本体始终不透明：入场只做轻微的缩放/上浮，Modal 动效失败时也不至于整张卡消失 */
+    opacity: 1,
     transform: [{ scale: 0.94 + appear.value * 0.06 }, { translateY: (1 - appear.value) * 18 }],
   }));
   /** 光斑：只淡入，不脉动（"来回弹动"的另一半来源） */
@@ -151,7 +174,7 @@ export function CelebrationModal({
           <Text style={styles.kicker}>{kicker ?? tone?.kicker ?? "恭喜完成"}</Text>
           {award ? (
             <View style={styles.awardWrap}>
-              <AwardCard3D data={award} />
+              <AwardCard3D data={award} entrance={false} />
             </View>
           ) : (
             <Animated.View style={[styles.hero, badgeStyle]}>
