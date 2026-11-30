@@ -160,12 +160,32 @@ export default function GrowthInsightsScreen() {
         visible={printOpen}
         onClose={() => setPrintOpen(false)}
         data={{
-          rangeLabel: "今日",
+          rangeLabel: "今日健康",
           dateText: todayLabel(),
-          sleepHours: growth.sleepHours,
-          kcal: growth.data?.fitness.nutritionKcal ?? 0,
-          workoutMinutes: growth.data?.fitness.workoutMinutes ?? 0,
-          waterMl: growth.waterMl,
+          metrics: [
+            {
+              key: "sleep",
+              label: "睡眠",
+              value: growth.sleepHours === null ? "—" : growth.sleepHours.toFixed(1),
+              unit: "h",
+              ratio: growth.sleepHours === null ? 0 : growth.sleepHours / 8,
+            },
+            {
+              key: "food",
+              label: "饮食",
+              value: String(growth.data?.fitness.nutritionKcal ?? 0),
+              unit: "kcal",
+              ratio: (growth.data?.fitness.nutritionKcal ?? 0) / 2000,
+            },
+            {
+              key: "train",
+              label: "训练",
+              value: String(growth.data?.fitness.workoutMinutes ?? 0),
+              unit: "min",
+              ratio: (growth.data?.fitness.workoutMinutes ?? 0) / 60,
+            },
+            { key: "water", label: "饮水", value: String(growth.waterMl), unit: "ml", ratio: growth.waterMl / 2000 },
+          ],
           seed: "health-" + new Date().toISOString().slice(0, 10) + "-" + growth.waterMl + "-" + (growth.data?.fitness.nutritionKcal ?? 0),
         }}
       />

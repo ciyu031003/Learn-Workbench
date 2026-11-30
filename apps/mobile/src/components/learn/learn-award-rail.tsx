@@ -1,8 +1,9 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { router } from "expo-router";
 import { PressableScale } from "@/components/pressable-scale";
 import { SectionTitle } from "@/components/v2/section-title";
+import { AwardShowcaseModal } from "@/components/learn/award-showcase-modal";
+import type { AwardCardData } from "@/components/award-card-3d";
 import { useTheme } from "@/theme";
 import { spacing, typography, type ThemeColors } from "@/theme/tokens";
 
@@ -14,8 +15,7 @@ import { spacing, typography, type ThemeColors } from "@/theme/tokens";
  *   ② 阶段推进  = 当前阶段 done / total
  *   ③ 知识积累  = 408 知识点数
  *
- * 视觉：深色钢面 + 金色折角 + 拉丝高光 + 齿孔条；文字全部走 typography token，
- * 不做 demo 里 5–6px 的桌面缩放字号（手机上不可读）。
+ * 2026-11 起：点击卡片不再跳转，改为在屏幕中央打开 3D 成就展示层。
  */
 
 type AwardTone = "gold" | "silver" | "blue";
@@ -36,7 +36,6 @@ type AwardItem = {
   statLabel: string;
   serial: string;
   tone: AwardTone;
-  onPress: () => void;
 };
 
 function pad2(value: number): string {
@@ -59,9 +58,12 @@ export function LearnAwardRail({
 }): React.JSX.Element {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const [showcaseOpen, setShowcaseOpen] = useState(false);
+  const [showcaseIndex, setShowcaseIndex] = useState(0);
 
   const today = new Date();
   const dateLabel = pad2(today.getMonth() + 1) + " / " + pad2(today.getDate());
+  const dateText = today.getFullYear() + "." + pad2(today.getMonth() + 1) + "." + pad2(today.getDate());
 
   const items: AwardItem[] = [
     {
@@ -73,7 +75,6 @@ export function LearnAwardRail({
       statLabel: "当前连续",
       serial: "LW-STR",
       tone: "gold",
-      onPress: () => router.push("/certificates" as never),
     },
     {
       key: "phase",
@@ -84,7 +85,6 @@ export function LearnAwardRail({
       statLabel: "已完成主题",
       serial: "LW-PH",
       tone: "silver",
-      onPress: () => router.push("/roadmap" as never),
     },
     {
       key: "knowledge",
@@ -95,9 +95,43 @@ export function LearnAwardRail({
       statLabel: "408 精读",
       serial: "LW-KN",
       tone: "blue",
-      onPress: () => router.push("/exam-408" as never),
     },
   ];
+
+  const showcaseItems: AwardCardData[] = items.map((item) => {
+    const stats =
+      item.key === "streak"
+        ? [
+            { label: "连续", value: streak + " 天" },
+            { label: "节奏", value: "每日打卡" },
+            { label: "完成于", value: dateText },
+          ]
+        : item.key === "phase"
+          ? [
+              { label: "进度", value: phasePercent + "%" },
+              { label: "主题", value: phaseDone + "/" + phaseTotal },
+              { label: "完成于", value: dateText },
+            ]
+          : [
+              { label: "精读", value: exam408PointCount + " 点" },
+              { label: "来源", value: "408 专区" },
+              { label: "完成于", value: dateText },
+            ];
+    return {
+      title: item.title,
+      subtitle: item.statLabel + " · " + item.sub,
+      dateText,
+      accuracy: item.key === "phase" ? Math.max(0, Math.min(1, phasePercent / 100)) : null,
+      reviewed: item.key === "knowledge" ? exam408PointCount : item.key === "phase" ? phaseDone : streak,
+      serial: item.serial,
+      stats,
+    };
+  });
+
+  const openShowcase = (index: number) => {
+    setShowcaseIndex(index);
+    setShowcaseOpen(true);
+  };
 
   return (
     <>
@@ -105,7 +139,7 @@ export function LearnAwardRail({
         title="学习成就"
         right={<Text style={styles.meta}>{items.length} 张</Text>}
         actionLabel="全部"
-        onAction={() => router.push("/certificates" as never)}
+        onAction={() => openShowcase(0)}
       />
       <ScrollView
         horizontal
@@ -115,7 +149,7 @@ export function LearnAwardRail({
         contentContainerStyle={styles.rail}
         accessibilityLabel="学习成就卡片"
       >
-        {items.map((item) => {
+        {items.map((item, index) => {
           const tone = TONE[item.tone];
           return (
             <PressableScale
@@ -123,10 +157,10 @@ export function LearnAwardRail({
               haptic
               hitSlop={4}
               scaleTo={0.97}
-              onPress={item.onPress}
+              onPress={() => openShowcase(index)}
               style={styles.cell}
               accessibilityRole="button"
-              accessibilityLabel={item.title + "成就卡，" + item.statValue}
+              accessibilityLabel={item.title + "成就卡，" + item.statValue + "，点按打开 3D 展示"}
             >
               <View style={styles.card}>
                 <View pointerEvents="none" style={styles.gloss} />
@@ -157,8 +191,8 @@ export function LearnAwardRail({
                 </View>
 
                 <View style={styles.bars} pointerEvents="none">
-                  {Array.from({ length: 22 }).map((_, index) => (
-                    <View key={index} style={styles.bar} />
+                  {Array.from({ length: 22 }).map((_, barIndex) => (
+                    <View key={barIndex} style={styles.bar} />
                   ))}
                 </View>
 
@@ -171,6 +205,14 @@ export function LearnAwardRail({
           );
         })}
       </ScrollView>
+
+      <AwardShowcaseModal
+        key={(showcaseOpen ? "open-" : "closed-") + showcaseIndex}
+        visible={showcaseOpen}
+        items={showcaseItems}
+        initialIndex={showcaseIndex}
+        onClose={() => setShowcaseOpen(false)}
+      />
     </>
   );
 }

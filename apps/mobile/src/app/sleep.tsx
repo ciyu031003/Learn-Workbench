@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { RefreshControl, Share, View } from "react-native";
+import { RefreshControl, View } from "react-native";
 import { router } from "expo-router";
 import { usePullRefresh } from "@/lib/use-pull-refresh";
 import { setNavPendingParams } from "@/lib/nav-pending";
@@ -15,6 +15,7 @@ import {
 } from "@/lib/sleep-api";
 import { todayISO } from "@learn-workbench/shared/dates";
 import { V15SleepDashboard } from "@/components/sleep/v15-sleep-dashboard";
+import { HealthPrintShare } from "@/components/growth/health-print-share";
 import { V15Scroll } from "@/components/v15/v15-ui";
 import { useV15 } from "@/components/v15/v15-theme";
 import { useSleepTarget } from "@/lib/health/use-sleep-target";
@@ -40,6 +41,7 @@ export default function SleepScreen() {
   const [reading, setReading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [printOpen, setPrintOpen] = useState(false);
 
   const nights = useMemo(() => mergeHealthNights(localNights, healthNights), [localNights, healthNights]);
 
@@ -135,25 +137,12 @@ export default function SleepScreen() {
   }, []);
 
   const share = useCallback(() => {
-    const latest = nights[0] ?? null;
-    if (!latest) {
-      void Share.share({ message: "睡眠分析 · 还没有记录，今晚开始记一晚了。" });
-      return;
-    }
-    const score = sleepApi.sleepScore(latest);
-    const text =
-      "睡眠分析 · " +
-      latest.date +
-      " · " +
-      sleepApi.formatSleepMinutesShort(latest.durationMin) +
-      " · 评分 " +
-      score +
-      " · " +
-      sleepApi.qualityLabel(score) +
-      (latest.stages ? " · 深睡 " + Math.round(latest.stages.deep) + " 分钟" : "");
-    void Share.share({ message: text });
-  }, [nights]);
+    haptics.light();
+    setPrintOpen(true);
+  }, []);
 
+  const latestNight = nights[0] ?? null;
+  const latestScore = latestNight ? sleepApi.sleepScore(latestNight) : null;
   return (
     <View style={{ flex: 1, backgroundColor: v15.canvas }}>
       <V15Scroll p={v15} refreshControl={<RefreshControl {...control} />}>
@@ -177,6 +166,43 @@ export default function SleepScreen() {
           targetMin={sleepTargetMin}
         />
       </V15Scroll>
+
+      <HealthPrintShare
+        visible={printOpen}
+        onClose={() => setPrintOpen(false)}
+        data={{
+          rangeLabel: "睡眠分析",
+          dateText: latestNight
+            ? latestNight.date + " · " + sleepApi.qualityLabel(latestScore ?? 0)
+            : "还没有睡眠记录",
+          metrics: [
+            {
+              key: "duration",
+              label: "总时长",
+              value: latestNight ? (latestNight.durationMin / 60).toFixed(1) : "—",
+              unit: "h",
+              ratio: latestNight ? latestNight.durationMin / 480 : 0.04,
+            },
+            { key: "score", label: "睡眠分", value: latestScore === null ? "—" : String(latestScore), unit: "分", ratio: (latestScore ?? 0) / 100 },
+            {
+              key: "deep",
+              label: "深睡",
+              value: latestNight?.stages ? String(Math.round(latestNight.stages.deep)) : "—",
+              unit: "min",
+              ratio: latestNight?.stages ? latestNight.stages.deep / 120 : 0.04,
+            },
+            {
+              key: "efficiency",
+              label: "效率",
+              value: latestNight?.efficiencyPct === null || latestNight?.efficiencyPct === undefined ? "—" : String(Math.round(latestNight.efficiencyPct)),
+              unit: "%",
+              ratio: (latestNight?.efficiencyPct ?? 0) / 100,
+            },
+          ],
+          seed: "sleep-" + (latestNight?.date ?? "empty"),
+          hint: "睡眠分析卡 · 拖动可倾斜 · 分享为一张图",
+        }}
+      />
     </View>
   );
 }

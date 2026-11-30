@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import { useMemo } from "react";
-import { Pressable, Share, StyleSheet, Text, View, type DimensionValue } from "react-native";
+import { Pressable, StyleSheet, Text, View, type DimensionValue } from "react-native";
 import { Icon } from "@/components/ui/icon";
 import { typography } from "@/theme/tokens";
 import type { Workout } from "@learn-workbench/shared/schemas";
@@ -33,6 +33,7 @@ export function V15WorkoutDashboard({
   onAdd,
   onEdit,
   onDelete,
+  onShare,
 }: {
   workouts: Workout[];
   todayKey: string;
@@ -40,6 +41,7 @@ export function V15WorkoutDashboard({
   onAdd: () => void;
   onEdit: (workout: Workout) => void;
   onDelete: (workout: Workout) => void;
+  onShare: () => void;
 }) {
   const p = useV15();
   const layout = useV15Layout();
@@ -60,10 +62,6 @@ export function V15WorkoutDashboard({
       ? { title: "低强度恢复", body: "上次训练在 " + (daysSince === 0 ? "今天" : daysSince + " 天前") + "，今天做热身 + 快走，把节奏捡回来。", steps: [["热身", "5m"], ["快走", "12m"], ["拉伸", "5m"]] }
       : { title: "可以安排力量训练", body: daysSince === null ? "还没有训练记录，从一次 20 分钟的轻量训练开始。" : "距上次训练 " + daysSince + " 天，状态允许就从复合动作开始。", steps: [["热身", "5m"], ["主项", "25m"], ["拉伸", "5m"]] };
 
-  const share = () => {
-    const text = "本周训练 · " + week.sessions + " 次 · " + week.minutes + " 分钟 · " + week.sets + " 组 · " + week.reps + " 次" + (week.volumeKg > 0 ? " · " + week.volumeKg + " kg 容量" : "");
-    void Share.share({ message: text });
-  };
 
   return (
     <>
@@ -76,7 +74,7 @@ export function V15WorkoutDashboard({
         actions={
           <>
             <V15IconButton p={p} icon="plus" label="记录训练" onPress={onAdd} weight="bold" size={17} />
-            <V15IconButton p={p} icon="share" label="分享本周训练" onPress={share} />
+            <V15IconButton p={p} icon="share" label="分享本周训练" onPress={onShare} />
           </>
         }
       />

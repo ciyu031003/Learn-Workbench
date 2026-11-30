@@ -11,6 +11,7 @@ import { AddFoodSheet } from "@/components/nutrition/add-food-sheet";
 import { NutritionSheetsA } from "@/components/nutrition/nutrition-sheets-a";
 import { NutritionSheetsB } from "@/components/nutrition/nutrition-sheets-b";
 import { V15NutritionDashboard } from "@/components/nutrition/v15-nutrition-dashboard";
+import { HealthPrintShare } from "@/components/growth/health-print-share";
 import { useNutritionScreen } from "@/lib/nutrition/use-nutrition-screen";
 import { useV15 } from "@/components/v15/v15-theme";
 import { V15Scroll } from "@/components/v15/v15-ui";
@@ -30,6 +31,7 @@ export default function NutritionScreen() {
   const styles = useMemo(() => makeNutritionStyles(colors), [colors]);
   const params = useLocalSearchParams<{ stats?: string; date?: string }>();
   const [override, setOverride] = useState<Record<string, string> | null>(null);
+  const [printOpen, setPrintOpen] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -60,12 +62,53 @@ export default function NutritionScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: v15.canvas }}>
       <V15Scroll p={v15} refreshControl={<RefreshControl {...control} />}>
-        <V15NutritionDashboard model={model} onOpenAdd={openAdd} onOpenTrends={openTrends} />
+        <V15NutritionDashboard model={model} onOpenAdd={openAdd} onOpenTrends={openTrends} onShare={() => setPrintOpen(true)} />
       </V15Scroll>
 
       <NutritionSheetsA model={model} styles={styles} colors={colors} />
       <AddFoodSheet model={model} styles={styles} colors={colors} />
       <NutritionSheetsB model={model} styles={styles} colors={colors} />
+
+      <HealthPrintShare
+        visible={printOpen}
+        onClose={() => setPrintOpen(false)}
+        data={{
+          rangeLabel: "今日饮食",
+          dateText: model.date + " · " + model.entries.length + " 条记录",
+          metrics: [
+            {
+              key: "kcal",
+              label: "热量",
+              value: String(Math.round(model.totals.kcal)),
+              unit: "kcal",
+              ratio: model.target.kcal > 0 ? model.totals.kcal / model.target.kcal : 0,
+            },
+            {
+              key: "protein",
+              label: "蛋白",
+              value: String(Math.round(model.totals.proteinG)),
+              unit: "g",
+              ratio: model.target.proteinG > 0 ? model.totals.proteinG / model.target.proteinG : 0,
+            },
+            {
+              key: "carbs",
+              label: "碳水",
+              value: String(Math.round(model.totals.carbsG)),
+              unit: "g",
+              ratio: model.target.carbsG > 0 ? model.totals.carbsG / model.target.carbsG : 0,
+            },
+            {
+              key: "fat",
+              label: "脂肪",
+              value: String(Math.round(model.totals.fatG)),
+              unit: "g",
+              ratio: model.target.fatG > 0 ? model.totals.fatG / model.target.fatG : 0,
+            },
+          ],
+          seed: "nutrition-" + model.date + "-" + Math.round(model.totals.kcal),
+          hint: "饮食分享卡 · 拖动可倾斜 · 分享为一张图",
+        }}
+      />
     </View>
   );
 }

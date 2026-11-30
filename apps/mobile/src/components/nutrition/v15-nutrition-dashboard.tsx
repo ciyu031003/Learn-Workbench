@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import { useMemo } from "react";
-import { Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Icon } from "@/components/ui/icon";
 import { PressableScale } from "@/components/pressable-scale";
 import { tabularNums, typography } from "@/theme/tokens";
@@ -45,10 +45,12 @@ export function V15NutritionDashboard({
   model,
   onOpenAdd,
   onOpenTrends,
+  onShare,
 }: {
   model: NutritionModel;
   onOpenAdd: (meal?: MealKind) => void;
   onOpenTrends: () => void;
+  onShare: () => void;
 }) {
   const p = useV15();
   const layout = useV15Layout();
@@ -98,21 +100,6 @@ export function V15NutritionDashboard({
   const targetGlasses = Math.max(4, Math.round(waterTarget / 250));
   const proteinLeft = Math.max(0, target.proteinG - totals.proteinG);
 
-  const share = () => {
-    const text =
-      "今日饮食 · " +
-      totals.kcal +
-      " / " +
-      target.kcal +
-      " kcal · 蛋白 " +
-      Math.round(totals.proteinG) +
-      "g · 碳水 " +
-      Math.round(totals.carbsG) +
-      "g · 脂肪 " +
-      Math.round(totals.fatG) +
-      "g";
-    void Share.share({ message: text });
-  };
 
   return (
     <>
@@ -125,7 +112,7 @@ export function V15NutritionDashboard({
         actions={
           <>
             <V15IconButton p={p} icon="target" label="每日营养目标" onPress={() => setTargetOpen(true)} />
-            <V15IconButton p={p} icon="share" label="分享今日饮食" onPress={share} />
+            <V15IconButton p={p} icon="share" label="分享今日饮食" onPress={onShare} />
           </>
         }
       />

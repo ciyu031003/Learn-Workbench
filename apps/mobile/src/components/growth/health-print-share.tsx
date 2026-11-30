@@ -1,13 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { BlurView } from "expo-blur";
+import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import * as Sharing from "expo-sharing";
 import { captureRef } from "react-native-view-shot";
 import Animated, {
   Extrapolation,
+  cancelAnimation,
   interpolate,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
+  withRepeat,
+  withSpring,
   withTiming,
   type SharedValue,
 } from "react-native-reanimated";
@@ -20,26 +25,34 @@ import { radius, shadows, spacing, type ThemeColors } from "@/theme/tokens";
 /**
  * 健康打印分享卡（对齐 demo「打印条 + 纸张打印 + 条形码」）。
  *
- * 一张卡统一承载睡眠 / 饮食 / 训练 / 饮水四项数据：
+ * 一张卡统一承载用户当前关注的四项健康数据：
  * 1. 顶部是深色打印条，纸张从条口向下吐出；
- * 2. 纸面上四条数据按顺序逐条"打印"出来（错峰淡入）；
+ * 2. 纸面上四条数据按顺序逐条"打印"出来（错峰淡入），下方有四条可视化量尺；
  * 3. 底部是与本次数据绑定的条形码（同 seed 同码），便于分享 / 扫码查看；
- * 4. 「打印并分享」用 view-shot 截图 + 系统分享面板，失败时给出提示。
+ * 4. 整张卡可拖动倾斜（±16°）、持续悬浮，分享时自动回正再截图。
  *
- * 动效全部由单个 shared value 驱动；减弱动态时直接落终态。
+ * 动效全部由 shared value 驱动；减弱动态时直接落终态。
  */
+
+export type HealthMetric = {
+  key: string;
+  label: string;
+  value: string;
+  unit: string;
+  /** 0–1，用于纸面下的小量尺；不传时按 0.55 画 */
+  ratio?: number;
+};
 
 export type HealthPrintData = {
   rangeLabel: string;
   dateText: string;
-  sleepHours: number | null;
-  kcal: number;
-  workoutMinutes: number;
-  waterMl: number;
+  metrics: HealthMetric[];
   seed: string;
+  /** 卡片下的说明，默认「拖动卡片可倾斜 · 分享为一张图」 */
+  hint?: string;
 };
 
-const PAPER_H = 332;
+const PAPER_H = 372;
 
 export function HealthPrintShare({
   visible,
@@ -54,6 +67,9 @@ export function HealthPrintShare({
   const styles = useMemo(() => makeStyles(colors, dark), [colors, dark]);
   const reduced = useReducedMotion();
   const print = useSharedValue(0);
+  const floatY = useSharedValue(0);
+  const tiltX = useSharedValue(0);
+  const tiltY = useSharedValue(0);
   const shotRef = useRef<View>(null);
   const [sharing, setSharing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -62,7 +78,33 @@ export function HealthPrintShare({
     if (!visible) return;
     print.value = 0;
     print.value = reduced ? 1 : withDelay(140, withTiming(1, { duration: 1250 }));
-  }, [print, reduced, visible]);
+    if (!reduced) {
+      floatY.value = withRepeat(withTiming(-6, { duration: 2300 }), -1, true);
+    }
+    return () => {
+      cancelAnimation(floatY);
+      cancelAnimation(print);
+    };
+  }, [floatY, print, reduced, visible]);
+
+  const pan = Gesture.Pan()
+    .onUpdate((event) => {
+      tiltY.value = Math.max(-16, Math.min(16, event.translationX / 12));
+      tiltX.value = Math.max(-12, Math.min(12, -event.translationY / 14));
+    })
+    .onEnd(() => {
+      tiltX.value = withSpring(0, { damping: 18, stiffness: 160 });
+      tiltY.value = withSpring(0, { damping: 18, stiffness: 160 });
+    });
+
+  const stageStyle = useAnimatedStyle(() => ({
+    transform: [
+      { perspective: 900 },
+      { translateY: floatY.value },
+      { rotateY: `${tiltY.value}deg` },
+      { rotateX: `${tiltX.value}deg` },
+    ],
+  }));
 
   const paperStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: interpolate(print.value, [0, 0.58], [-PAPER_H, 0], Extrapolation.CLAMP) }],
@@ -74,18 +116,15 @@ export function HealthPrintShare({
     return "HW-" + String(hash).padStart(5, "0");
   }, [data.seed]);
 
-  const rows = [
-    { key: "sleep", label: "睡眠", value: data.sleepHours === null ? "—" : data.sleepHours.toFixed(1), unit: "h" },
-    { key: "food", label: "饮食", value: String(data.kcal), unit: "kcal" },
-    { key: "train", label: "训练", value: String(data.workoutMinutes), unit: "min" },
-    { key: "water", label: "饮水", value: String(data.waterMl), unit: "ml" },
-  ] as const;
-
   const share = async () => {
     if (sharing) return;
     setSharing(true);
     setNotice(null);
     try {
+      // 分享图始终是正视图：先把用户的倾斜角度弹簧回正，等一帧再截图
+      tiltX.value = withTiming(0, { duration: 160 });
+      tiltY.value = withTiming(0, { duration: 160 });
+      await new Promise((resolve) => setTimeout(resolve, 220));
       const uri = await captureRef(shotRef, { format: "png", quality: 1 });
       if (!(await Sharing.isAvailableAsync())) {
         setNotice("当前设备不支持系统分享");
@@ -103,49 +142,57 @@ export function HealthPrintShare({
 
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
-      <View style={styles.root}>
+      <GestureHandlerRootView style={styles.root}>
+        <BlurView intensity={26} tint="dark" style={StyleSheet.absoluteFill} pointerEvents="none" />
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="关闭分享卡片" />
+        <View pointerEvents="none" style={styles.orb} />
         <ScrollView contentContainerStyle={styles.center} showsVerticalScrollIndicator={false}>
-          <View style={styles.printer} ref={shotRef} collapsable={false}>
-            {/* 打印条 */}
-            <View style={styles.bar}>
-              <View style={styles.barLed} />
-              <Text style={styles.barText}>LEARN WORKBENCH · HEALTH PRINTER</Text>
-              <View style={styles.barSlot} />
-            </View>
-
-            {/* 纸张窗口：内容从打印条下方吐出 */}
-            <View style={styles.paperWindow}>
-              <Animated.View style={[styles.paper, paperStyle]}>
-                <View style={styles.paperHead}>
-                  <Text style={styles.paperKicker}>H E A L T H · R E C E I P T</Text>
-                  <Text style={styles.paperTitle}>{data.rangeLabel}</Text>
-                  <Text style={styles.paperDate}>{data.dateText}</Text>
+          <GestureDetector gesture={pan}>
+            <Animated.View style={[styles.stage, stageStyle]}>
+              <View style={styles.printer} ref={shotRef} collapsable={false}>
+                {/* 打印条 */}
+                <View style={styles.bar}>
+                  <View style={styles.barLed} />
+                  <Text style={styles.barText}>LEARN WORKBENCH · HEALTH PRINTER</Text>
+                  <View style={styles.barSlot} />
                 </View>
 
-                <View style={styles.dash} />
+                {/* 纸张窗口：内容从打印条下方吐出 */}
+                <View style={styles.paperWindow}>
+                  <Animated.View style={[styles.paper, paperStyle]}>
+                    <View style={styles.paperHead}>
+                      <Text style={styles.paperKicker}>H E A L T H · R E C E I P T</Text>
+                      <Text style={styles.paperTitle}>{data.rangeLabel}</Text>
+                      <Text style={styles.paperDate}>{data.dateText}</Text>
+                    </View>
 
-                {rows.map((row, index) => (
-                  <PrintRow
-                    key={row.key}
-                    label={row.label}
-                    value={row.value}
-                    unit={row.unit}
-                    index={index}
-                    progress={print}
-                  />
-                ))}
+                    <View style={styles.dash} />
 
-                <View style={styles.dash} />
+                    {data.metrics.slice(0, 4).map((row, index) => (
+                      <PrintRow
+                        key={row.key}
+                        label={row.label}
+                        value={row.value}
+                        unit={row.unit}
+                        index={index}
+                        progress={print}
+                      />
+                    ))}
 
-                <Barcode seed={data.seed} progress={print} />
+                    <MiniMeters metrics={data.metrics.slice(0, 4)} progress={print} />
 
-                <Text style={styles.foot}>SCAN TO VIEW · {shortCode}</Text>
-              </Animated.View>
-            </View>
-          </View>
+                    <View style={styles.dash} />
 
-          <Text style={styles.hint}>睡眠 · 饮食 · 训练 · 饮水，四项数据同卡</Text>
+                    <Barcode seed={data.seed} progress={print} />
+
+                    <Text style={styles.foot}>SCAN TO VIEW · {shortCode}</Text>
+                  </Animated.View>
+                </View>
+              </View>
+            </Animated.View>
+          </GestureDetector>
+
+          <Text style={styles.hint}>{data.hint ?? "拖动卡片可倾斜 · 分享为一张图"}</Text>
 
           <View style={styles.actions}>
             <Pressable
@@ -186,7 +233,7 @@ export function HealthPrintShare({
         >
           <Icon name="close" size={18} weight="bold" color={colors.text} />
         </Pressable>
-      </View>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
@@ -206,10 +253,10 @@ function PrintRow({
 }) {
   const { colors, dark } = useTheme();
   const styles = useMemo(() => makeStyles(colors, dark), [colors, dark]);
-  const start = 0.42 + index * 0.1;
+  const start = 0.4 + index * 0.08;
   const style = useAnimatedStyle(() => ({
-    opacity: interpolate(progress.value, [start, start + 0.12], [0, 1], Extrapolation.CLAMP),
-    transform: [{ translateY: interpolate(progress.value, [start, start + 0.12], [6, 0], Extrapolation.CLAMP) }],
+    opacity: interpolate(progress.value, [start, start + 0.1], [0, 1], Extrapolation.CLAMP),
+    transform: [{ translateY: interpolate(progress.value, [start, start + 0.1], [6, 0], Extrapolation.CLAMP) }],
   }));
   return (
     <Animated.View style={[styles.row, style]}>
@@ -217,6 +264,30 @@ function PrintRow({
       <View style={styles.rowDots} />
       <Text style={styles.rowValue}>{value}</Text>
       <Text style={styles.rowUnit}>{unit}</Text>
+    </Animated.View>
+  );
+}
+
+/** 纸面下的小量尺：把四项数据相对目标的完成度可视化 */
+function MiniMeters({ metrics, progress }: { metrics: HealthMetric[]; progress: SharedValue<number> }) {
+  const { colors, dark } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, dark), [colors, dark]);
+  const barStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0.62, 0.8], [0, 1], Extrapolation.CLAMP),
+  }));
+  return (
+    <Animated.View style={[styles.meters, barStyle]} accessibilityLabel="健康数据可视化量尺">
+      {metrics.map((metric) => {
+        const ratio = Math.max(0.04, Math.min(1, metric.ratio ?? 0.55));
+        return (
+          <View key={metric.key} style={styles.meter}>
+            <View style={styles.meterTrack}>
+              <View style={[styles.meterFill, { width: `${Math.round(ratio * 100)}%` }]} />
+            </View>
+            <Text style={styles.meterLabel} numberOfLines={1}>{metric.label}</Text>
+          </View>
+        );
+      })}
     </Animated.View>
   );
 }
@@ -255,9 +326,27 @@ function Barcode({ seed, progress }: { seed: string; progress: SharedValue<numbe
 
 const makeStyles = (colors: ThemeColors, dark: boolean) =>
   StyleSheet.create({
-    root: { flex: 1, backgroundColor: "rgba(8,14,18,0.62)", justifyContent: "center" },
+    root: { flex: 1, backgroundColor: "rgba(6,11,15,0.86)", justifyContent: "center" },
+    orb: {
+      position: "absolute",
+      top: "12%",
+      right: "-30%",
+      width: 420,
+      height: 420,
+      borderRadius: 210,
+      backgroundColor: "rgba(91,142,178,0.16)",
+    },
     center: { flexGrow: 1, alignItems: "center", justifyContent: "center", padding: spacing.xl, gap: spacing.lg },
-    printer: { width: "100%", maxWidth: 360 },
+    stage: { width: "100%", maxWidth: 360, alignItems: "center" },
+    printer: {
+      width: "100%",
+      borderRadius: 18,
+      shadowColor: "#000000",
+      shadowOpacity: 0.5,
+      shadowRadius: 30,
+      shadowOffset: { width: 0, height: 22 },
+      elevation: 16,
+    },
     bar: {
       height: 46,
       borderRadius: 16,
@@ -287,15 +376,20 @@ const makeStyles = (colors: ThemeColors, dark: boolean) =>
     paperKicker: { fontSize: 8, lineHeight: 11, fontWeight: "700", letterSpacing: 1.6, color: "#7C858A" },
     paperTitle: { fontSize: 19, lineHeight: 24, fontWeight: "800", color: "#14202A", letterSpacing: 1 },
     paperDate: { fontSize: 10, lineHeight: 14, fontWeight: "500", color: "#8A9297" },
-    dash: { height: 1, backgroundColor: "rgba(20,32,42,0.16)", marginVertical: 10 },
-    row: { flexDirection: "row", alignItems: "flex-end", gap: 6, minHeight: 27 },
+    dash: { height: 1, backgroundColor: "rgba(20,32,42,0.16)", marginVertical: 9 },
+    row: { flexDirection: "row", alignItems: "flex-end", gap: 6, minHeight: 30 },
     rowLabel: { fontSize: 12, lineHeight: 16, fontWeight: "600", color: "#5C686E" },
     rowDots: { flex: 1, borderBottomWidth: 1, borderStyle: "dotted", borderColor: "rgba(20,32,42,0.22)", marginBottom: 3 },
     rowValue: { fontSize: 16, lineHeight: 20, fontWeight: "800", color: "#14202A", fontVariant: ["tabular-nums"] },
     rowUnit: { fontSize: 9, lineHeight: 12, fontWeight: "600", color: "#8A9297", marginBottom: 2 },
+    meters: { flexDirection: "row", gap: 7, marginTop: 10, marginBottom: 2 },
+    meter: { flex: 1, gap: 3 },
+    meterTrack: { height: 5, borderRadius: 3, backgroundColor: "rgba(20,32,42,0.12)", overflow: "hidden" },
+    meterFill: { height: 5, borderRadius: 3, backgroundColor: "#2F6F8F" },
+    meterLabel: { fontSize: 7, lineHeight: 10, fontWeight: "600", letterSpacing: 0.3, color: "#8A9297" },
     barcode: { flexDirection: "row", alignItems: "flex-end", height: 34, marginTop: 2 },
     foot: { marginTop: 5, fontSize: 8, lineHeight: 11, fontWeight: "600", letterSpacing: 0.7, color: "#9AA1A5" },
-    hint: { fontSize: 12, lineHeight: 17, fontWeight: "500", color: "rgba(255,255,255,0.72)" },
+    hint: { fontSize: 12, lineHeight: 17, fontWeight: "500", color: "rgba(255,255,255,0.66)" },
     actions: { flexDirection: "row", gap: spacing.sm, width: "100%", maxWidth: 360 },
     secondary: {
       flex: 1,

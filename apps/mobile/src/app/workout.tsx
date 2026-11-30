@@ -8,6 +8,8 @@ import { useAppStore } from "@/store/app-store";
 import { getApiUrl } from "@/config";
 import { friendlyError } from "@/lib/friendly-error";
 import { V15WorkoutDashboard } from "@/components/workout/v15-workout-dashboard";
+import { HealthPrintShare } from "@/components/growth/health-print-share";
+import { buildWorkoutWeek } from "@/lib/v15/workout-model";
 import { V15Card, V15Scroll } from "@/components/v15/v15-ui";
 import { useV15 } from "@/components/v15/v15-theme";
 import type { Workout } from "@learn-workbench/shared/schemas";
@@ -26,6 +28,9 @@ export default function WorkoutScreen() {
   const [workouts, setWorkouts] = useState<Workout[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [printOpen, setPrintOpen] = useState(false);
+
+  const weekSummary = useMemo(() => buildWorkoutWeek(workouts, todayKey), [workouts, todayKey]);
 
   const headers = useCallback(
     (): Record<string, string> => (token ? { Authorization: "Bearer " + token } : {}),
@@ -129,8 +134,26 @@ export default function WorkoutScreen() {
           onAdd={openCreate}
           onEdit={openEdit}
           onDelete={removeWorkout}
+          onShare={() => setPrintOpen(true)}
         />
       </V15Scroll>
+
+      <HealthPrintShare
+        visible={printOpen}
+        onClose={() => setPrintOpen(false)}
+        data={{
+          rangeLabel: "本周训练",
+          dateText: weekSummary.sessions + " 次 · " + weekSummary.minutes + " 分钟",
+          metrics: [
+            { key: "minutes", label: "时长", value: String(weekSummary.minutes), unit: "min", ratio: weekSummary.minutes / 150 },
+            { key: "sessions", label: "训练", value: String(weekSummary.sessions), unit: "次", ratio: weekSummary.sessions / 3 },
+            { key: "sets", label: "组数", value: String(weekSummary.sets), unit: "组", ratio: weekSummary.sets / 40 },
+            { key: "volume", label: "容量", value: String(Math.round(weekSummary.volumeKg)), unit: "kg", ratio: weekSummary.volumeKg / 8000 },
+          ],
+          seed: "workout-" + todayKey + "-" + weekSummary.sessions + "-" + weekSummary.minutes,
+          hint: "训练分享卡 · 拖动可倾斜 · 分享为一张图",
+        }}
+      />
     </View>
   );
 }
