@@ -372,13 +372,17 @@ function Exam408Content({ track }: { track: LearningTrack }) {
         />
 
         <Animated.View entering={entrance(0)} style={styles.hero}>
+        <View pointerEvents="none" style={styles.heroOrbA} />
+        <View pointerEvents="none" style={styles.heroOrbB} />
+        <Text pointerEvents="none" style={styles.heroWatermark}>408</Text>
+
         <View style={styles.heroTop}>
           <View style={styles.heroIcon}>
-            <ThemedIcon name="school-outline" size={27} color={colors.primary} />
+            <ThemedIcon name="school-outline" size={25} color={colors.primary} />
           </View>
           <View style={styles.heroBody}>
+            <Text style={styles.heroKicker}>POSTGRADUATE · CS</Text>
             <Text style={styles.heroTitle}>408 考研专区</Text>
-            <Text style={styles.heroText}>四科知识体系 · 章节真题 · 历年整卷，一处进入。</Text>
           </View>
           <PressableScale
             hitSlop={8}
@@ -391,9 +395,12 @@ function Exam408Content({ track }: { track: LearningTrack }) {
             <ThemedIcon name="search" size={18} color={colors.primary} />
           </PressableScale>
         </View>
+
         <View style={styles.heroStats}>
           <HeroStat value={String(stats.points)} label="知识点" styles={styles} />
+          <View style={styles.heroStatDivider} />
           <HeroStat value={String(stats.chapters)} label="章节" styles={styles} />
+          <View style={styles.heroStatDivider} />
           <HeroStat value={String(stats.papers)} label="套卷" styles={styles} />
         </View>
       </Animated.View>
@@ -958,24 +965,32 @@ function SubjectGrid({
             haptic
             scaleTo={0.985}
             onPress={() => onSelect(subject.key)}
-            style={styles.subjectCard}
+            style={[styles.subjectCard, { backgroundColor: tone.soft, borderColor: tone.color + "2E" }]}
             accessibilityRole="button"
             accessibilityLabel={`${subject.title}，${subject.chapterCount} 章，${subject.pointCount} 个知识点`}
           >
+            <View pointerEvents="none" style={[styles.subjectCardOrb, { backgroundColor: tone.color + "20" }]} />
             <View style={styles.subjectCardHead}>
-              <View style={[styles.subjectCardIcon, { backgroundColor: tone.soft }]}>
-                <ThemedIcon name={tone.icon as never} size={18} color={tone.color} />
+              <View style={[styles.subjectCardIcon, { backgroundColor: tone.color + "22" }]}>
+                <ThemedIcon name={tone.icon as never} size={20} color={tone.color} />
               </View>
-              <ThemedIcon name="chevron-forward" size={16} color={colors.textFaint} />
+              <ThemedIcon name="arrow-up" size={15} color={tone.color} />
             </View>
             <Text style={styles.subjectCardTitle} numberOfLines={2}>
               {subject.title}
             </Text>
-            <Text style={styles.subjectCardMeta} numberOfLines={2}>
-              {subject.chapterCount} 章 · {subject.pointCount} 知识点
-            </Text>
-            <Text style={styles.subjectCardHint} numberOfLines={1}>
-              {mode === "knowledge" ? "查看章节与知识点" : "按章节刷真题"}
+            <View style={styles.subjectCardMetaRow}>
+              <Text style={[styles.subjectCardMetaStrong, { color: tone.color }]}>{subject.chapterCount}</Text>
+              <Text style={styles.subjectCardMeta}>章</Text>
+              <View style={styles.subjectMetaDot} />
+              <Text style={[styles.subjectCardMetaStrong, { color: tone.color }]}>{subject.pointCount}</Text>
+              <Text style={styles.subjectCardMeta}>知识点</Text>
+            </View>
+            <View style={styles.subjectProgressTrack}>
+              <View style={[styles.subjectProgressFill, { width: `${Math.min(100, Math.max(12, Math.round((subject.pointCount / Math.max(1, subject.pointCount + 40)) * 100)))}%`, backgroundColor: tone.color }]} />
+            </View>
+            <Text style={[styles.subjectCardHint, { color: tone.color }]} numberOfLines={1}>
+              {mode === "knowledge" ? "进入章节 →" : "开始刷题 →"}
             </Text>
           </PressableScale>
         );
@@ -1101,12 +1116,13 @@ function LearningModes({
             haptic
             scaleTo={0.97}
             onPress={() => router.push(entry.href as never)}
-            style={styles.learningModeCard}
+            style={[styles.learningModeCard, { backgroundColor: entry.soft, borderColor: entry.tint + "2A" }]}
             accessibilityRole="button"
             accessibilityLabel={entry.accessibilityLabel}
           >
-            <View style={[styles.learningModeIcon, { backgroundColor: entry.soft }]}>
-              <ThemedIcon ios={entry.ios} name={entry.icon} size={19} color={entry.tint} />
+            <View pointerEvents="none" style={[styles.learningModeOrb, { backgroundColor: entry.tint + "18" }]} />
+            <View style={[styles.learningModeIcon, { backgroundColor: entry.tint + "1F" }]}>
+              <ThemedIcon ios={entry.ios} name={entry.icon} size={20} color={entry.tint} />
             </View>
             <Text style={styles.learningModeTitle} numberOfLines={1}>
               {entry.title}
@@ -1114,6 +1130,9 @@ function LearningModes({
             <Text style={styles.learningModeMeta} numberOfLines={2}>
               {entry.meta}
             </Text>
+            <View style={[styles.learningModeArrow, { backgroundColor: entry.tint + "18" }]}>
+              <ThemedIcon name="arrow-forward" size={11} color={entry.tint} />
+            </View>
           </PressableScale>
         ))}
       </View>
@@ -1375,17 +1394,15 @@ function TabButton({
       accessibilityRole="tab"
       accessibilityState={{ selected: active }}
     >
-      <ThemedIcon
-        name={icon as never}
-        size={18}
-        color={active ? colors.primary : colors.textMuted}
-      />
-      <Text
-        style={[styles.tabButtonLabel, active && styles.tabButtonLabelActive]}
-      >
-        {label}
-      </Text>
-      <Text style={styles.tabButtonMeta}>{meta}</Text>
+      <View style={[styles.tabIcon, active && styles.tabIconActive]}>
+        <ThemedIcon name={icon as never} size={15} color={active ? colors.primary : colors.textMuted} />
+      </View>
+      <View style={styles.tabText}>
+        <Text style={[styles.tabButtonLabel, active && styles.tabButtonLabelActive]} numberOfLines={1}>
+          {label}
+        </Text>
+        <Text style={styles.tabButtonMeta} numberOfLines={1}>{meta}</Text>
+      </View>
     </PressableScale>
   );
 }
@@ -1470,72 +1487,132 @@ const makeStyles = (colors: ThemeColors, dark: boolean) =>
     root: { flex: 1, backgroundColor: colors.canvas },
     scroll: { flex: 1 },
     content: { padding: spacing.lg, gap: spacing.lg },
-    /* 页首 Hero：v2 大面板（radius.panel + 1px 描边 + 轻投影），底色由主题领域色派生 */
+    /* 页首 Hero：无边框的深色考场板，用大面积光晕与 408 水印代替白色贴片 */
     hero: {
       overflow: "hidden",
-      borderRadius: radius.panel,
+      borderRadius: 26,
       padding: spacing.lg,
-      gap: spacing.lg,
-      backgroundColor: dark ? colors.teal + "24" : colors.teal + "14",
-      borderWidth: StyleSheet.hairlineWidth * 2,
-      borderColor: dark ? colors.teal + "3D" : colors.teal + "33",
-      ...shadows.card,
+      paddingTop: 20,
+      gap: 18,
+      backgroundColor: dark ? "#0D171E" : "#0F2029",
+      borderWidth: 0,
+      shadowColor: "#08131A",
+      shadowOpacity: 0.32,
+      shadowRadius: 24,
+      shadowOffset: { width: 0, height: 14 },
+      elevation: 10,
+    },
+    heroOrbA: {
+      position: "absolute",
+      top: -74,
+      right: -58,
+      width: 230,
+      height: 230,
+      borderRadius: 115,
+      backgroundColor: "rgba(95,181,190,0.16)",
+    },
+    heroOrbB: {
+      position: "absolute",
+      bottom: -110,
+      left: -50,
+      width: 250,
+      height: 250,
+      borderRadius: 125,
+      backgroundColor: "rgba(103,124,232,0.15)",
+    },
+    heroWatermark: {
+      position: "absolute",
+      right: -12,
+      bottom: -34,
+      fontSize: 128,
+      lineHeight: 138,
+      fontWeight: "900",
+      letterSpacing: -6,
+      color: "rgba(255,255,255,0.045)",
     },
     heroTop: { flexDirection: "row", alignItems: "center", gap: spacing.md },
     heroIcon: {
-      width: 52,
-      height: 52,
-      borderRadius: radius.card,
+      width: 50,
+      height: 50,
+      borderRadius: 18,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: colors.surfaceStrong,
+      backgroundColor: "rgba(255,255,255,0.08)",
+      borderWidth: StyleSheet.hairlineWidth * 2,
+      borderColor: "rgba(255,255,255,0.10)",
     },
-    heroBody: { flex: 1, gap: 3 },
+    heroBody: { flex: 1, gap: 1 },
+    heroKicker: { ...typography.eyebrow, letterSpacing: 1.5, color: "rgba(159,198,245,0.72)" },
     heroSearch: {
-      width: 34,
-      height: 34,
+      width: 36,
+      height: 36,
       alignItems: "center",
       justifyContent: "center",
       borderRadius: radius.pill,
-      backgroundColor: colors.primarySoft,
+      backgroundColor: "rgba(255,255,255,0.08)",
+      borderWidth: StyleSheet.hairlineWidth * 2,
+      borderColor: "rgba(255,255,255,0.10)",
     },
-    heroTitle: { ...typography.hero, color: colors.text },
-    heroText: { ...typography.meta, color: colors.textSecondary },
-    heroStats: { flexDirection: "row", gap: spacing.sm },
+    heroTitle: { ...typography.hero, color: "#F4F7F9" },
+    heroStats: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+      borderRadius: 18,
+      paddingVertical: 10,
+      paddingHorizontal: 14,
+      backgroundColor: "rgba(255,255,255,0.055)",
+      borderWidth: StyleSheet.hairlineWidth * 2,
+      borderColor: "rgba(255,255,255,0.075)",
+    },
     heroStat: { flex: 1, gap: 1 },
     heroStatValue: {
       ...typography.num,
       ...tabularNums,
-      color: colors.text,
+      color: "#F4F7F9",
     },
-    heroStatLabel: { ...typography.meta, color: colors.textMuted },
+    heroStatLabel: { ...typography.micro, color: "rgba(226,236,242,0.52)" },
+    heroStatDivider: { width: StyleSheet.hairlineWidth, height: 24, backgroundColor: "rgba(255,255,255,0.13)" },
     tabs: {
       flexDirection: "row",
       gap: 4,
-      padding: 4,
-      borderRadius: radius.panel,
-      backgroundColor: colors.surfaceMuted,
+      padding: 5,
+      borderRadius: radius.pill,
+      backgroundColor: dark ? "rgba(255,255,255,0.055)" : colors.surfaceMuted,
+      borderWidth: StyleSheet.hairlineWidth * 2,
+      borderColor: dark ? "rgba(255,255,255,0.07)" : "rgba(15,37,48,0.06)",
     },
     tabButton: {
       flex: 1,
-      minHeight: 68,
+      minHeight: 52,
+      flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
-      gap: 3,
-      borderRadius: radius.control,
-      paddingHorizontal: 4,
+      gap: 6,
+      borderRadius: radius.pill,
+      paddingHorizontal: 5,
     },
     tabButtonActive: {
       backgroundColor: colors.surfaceStrong,
       ...shadows.card,
     },
+    tabIcon: {
+      width: 24,
+      height: 24,
+      borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: dark ? "rgba(255,255,255,0.05)" : colors.surfaceMuted,
+    },
+    tabIconActive: { backgroundColor: colors.primarySoft },
+    tabText: { gap: 0, minWidth: 0 },
     tabButtonLabel: {
-      ...typography.caption,
+      ...typography.micro,
       fontWeight: "800",
       color: colors.textMuted,
     },
     tabButtonLabelActive: { color: colors.primary },
-    tabButtonMeta: { ...typography.micro, color: colors.textFaint },
+    tabButtonMeta: { ...typography.micro, color: colors.textFaint, fontSize: 8, lineHeight: 11 },
     sectionList: { gap: spacing.md },
     /** 指标卡 2×2（两行两列）：130% 字号下四格并排会挤，见 study-stats 同口径 */
     tileGrid: { gap: spacing.sm },
@@ -1603,14 +1680,21 @@ const makeStyles = (colors: ThemeColors, dark: boolean) =>
     },
     subjectCard: {
       width: "48%",
-      minHeight: 132,
+      minHeight: 158,
       gap: 4,
-      borderRadius: radius.card,
-      padding: spacing.md,
-      backgroundColor: colors.surfaceStrong,
+      borderRadius: 20,
+      padding: 14,
+      overflow: "hidden",
       borderWidth: StyleSheet.hairlineWidth * 2,
-      borderColor: colors.border,
-      ...shadows.card,
+      elevation: 0,
+    },
+    subjectCardOrb: {
+      position: "absolute",
+      top: -36,
+      right: -32,
+      width: 108,
+      height: 108,
+      borderRadius: 54,
     },
     subjectCardHead: {
       flexDirection: "row",
@@ -1618,15 +1702,26 @@ const makeStyles = (colors: ThemeColors, dark: boolean) =>
       justifyContent: "space-between",
     },
     subjectCardIcon: {
-      width: 34,
-      height: 34,
-      borderRadius: 12,
+      width: 38,
+      height: 38,
+      borderRadius: 14,
       alignItems: "center",
       justifyContent: "center",
     },
-    subjectCardTitle: { ...typography.callout, fontWeight: "800", color: colors.text, marginTop: 2 },
-    subjectCardMeta: { ...typography.micro, color: colors.textMuted, lineHeight: 16 },
-    subjectCardHint: { ...typography.micro, color: colors.primary, fontWeight: "700", marginTop: "auto" },
+    subjectCardTitle: { ...typography.callout, fontWeight: "800", color: colors.text, marginTop: 4 },
+    subjectCardMetaRow: { flexDirection: "row", alignItems: "baseline", gap: 3, marginTop: 1 },
+    subjectCardMetaStrong: { ...typography.caption, fontWeight: "900", ...tabularNums },
+    subjectCardMeta: { ...typography.micro, color: colors.textMuted },
+    subjectMetaDot: { width: 3, height: 3, borderRadius: 2, backgroundColor: colors.textFaint, marginHorizontal: 2 },
+    subjectProgressTrack: {
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: dark ? "rgba(255,255,255,0.08)" : "rgba(15,37,48,0.08)",
+      overflow: "hidden",
+      marginTop: 8,
+    },
+    subjectProgressFill: { height: 4, borderRadius: 2, opacity: 0.72 },
+    subjectCardHint: { ...typography.micro, fontWeight: "800", marginTop: "auto" },
     subjectBackRow: {
       minHeight: 44,
       flexDirection: "row",
@@ -1652,24 +1747,41 @@ const makeStyles = (colors: ThemeColors, dark: boolean) =>
     learningModesRow: { flexDirection: "row", gap: spacing.sm },
     learningModeCard: {
       flex: 1,
-      minHeight: 112,
+      minHeight: 128,
       gap: 6,
-      borderRadius: radius.card,
-      padding: spacing.md,
-      backgroundColor: colors.surfaceStrong,
+      borderRadius: 20,
+      padding: 13,
+      overflow: "hidden",
       borderWidth: StyleSheet.hairlineWidth * 2,
-      borderColor: colors.border,
-      ...shadows.card,
+      elevation: 0,
+    },
+    learningModeOrb: {
+      position: "absolute",
+      top: -40,
+      right: -36,
+      width: 108,
+      height: 108,
+      borderRadius: 54,
     },
     learningModeIcon: {
-      width: 36,
-      height: 36,
-      borderRadius: 12,
+      width: 38,
+      height: 38,
+      borderRadius: 14,
       alignItems: "center",
       justifyContent: "center",
     },
-    learningModeTitle: { ...typography.callout, fontWeight: "800", color: colors.text },
+    learningModeTitle: { ...typography.callout, fontWeight: "800", color: colors.text, marginTop: 2 },
     learningModeMeta: { ...typography.micro, color: colors.textMuted, lineHeight: 15 },
+    learningModeArrow: {
+      position: "absolute",
+      right: 11,
+      top: 11,
+      width: 22,
+      height: 22,
+      borderRadius: 11,
+      alignItems: "center",
+      justifyContent: "center",
+    },
     lessonEntry: {
       flexDirection: "row",
       alignItems: "center",

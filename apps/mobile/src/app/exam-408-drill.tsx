@@ -462,7 +462,12 @@ export default function Exam408DrillScreen() {
       cardSlide.value = 1;
       cardDir.value = 1;
       setFlipped(false);
-      if (!options?.silent) setLoading(false);
+      /**
+       * v2.8.9 修复：focus 重入时 AppState 的静默刷新可能把首次 loading 请求挤掉，
+       * 旧代码只在非 silent 时清除 loading，导致进入刷卡页一直停在「正在准备刷卡队列」。
+       * 静默刷新同样代表本次加载已经落盘，必须把 loading 关掉。
+       */
+      setLoading(false);
     },
     [token, flip, cardSlide, cardDir],
   );
