@@ -33,7 +33,7 @@ import { radius, shadows, spacing, tabularNums, typography, type ThemeColors } f
  */
 
 const CARD_MAX_W = 380;
-const CARD_HEIGHT_RATIO = 0.5;
+const CARD_HEIGHT_RATIO = 0.6;
 const SWIPE_RATIO = 0.22;
 const SWIPE_VELOCITY = 720;
 
@@ -62,12 +62,16 @@ export function JobDeck({
   const active = isMotionActive(reduced);
 
   const cardW = Math.min(winW - 56, CARD_MAX_W);
-  const cardH = Math.min(Math.round(winH * CARD_HEIGHT_RATIO), 420);
 
   const [index, setIndex] = useState(0);
   const [swapping, setSwapping] = useState(false);
   const safeIndex = jobs.length === 0 ? 0 : Math.min(index, jobs.length - 1);
   const job = jobs[safeIndex];
+  const hasDetail = Boolean(job?.description || job?.requirements);
+  /** 有描述时用长卡；纯摘要岗位保持紧凑，避免卡内出现大块空白 */
+  const cardH = hasDetail
+    ? Math.min(Math.max(Math.round(winH * CARD_HEIGHT_RATIO), 480), 560)
+    : Math.min(Math.max(Math.round(winH * 0.46), 360), 420);
 
   const dx = useSharedValue(0);
   const blur = useSharedValue(0);
@@ -222,12 +226,35 @@ export function JobDeck({
               ))}
             </View>
 
-            {/* 信息区不再套一块 surfaceMuted 的白矩形，改成同卡材质 + 细分割线 */}
+            {/* 职位描述 / 任职要求：长卡内直接可读，避免每次都要跳详情 */}
+            {job.description ? (
+              <View style={styles.jobSection}>
+                <Text style={styles.jobSectionTitle}>职位描述</Text>
+                <Text style={styles.jobSectionText} numberOfLines={3}>
+                  {job.description}
+                </Text>
+              </View>
+            ) : null}
+            {job.requirements ? (
+              <View style={styles.jobSection}>
+                <Text style={styles.jobSectionTitle}>任职要求</Text>
+                <Text style={styles.jobSectionText} numberOfLines={3}>
+                  {job.requirements}
+                </Text>
+              </View>
+            ) : null}
+            {!job.description && !job.requirements ? (
+              <View style={styles.jobSection}>
+                <Text style={styles.jobSectionTitle}>职位描述</Text>
+                <Text style={styles.jobSectionPlaceholder} numberOfLines={2}>
+                  该岗位暂未提供完整描述，可打开详情查看原始页面。
+                </Text>
+              </View>
+            ) : null}
+
             <View style={styles.infoBlock}>
-              <InfoRow label="工作城市" value={(job.city ?? "") + (job.district ?? "") || "不限"} />
-              <InfoRow label="经验要求" value={job.experience || "不限"} />
-              <InfoRow label="学历要求" value={job.education || "不限"} />
-              <InfoRow label="信息来源" value={sourceLabel(job.source)} />
+              <InfoRow label="城市 / 经验" value={((job.city ?? "") + (job.district ?? "") || "不限") + " · " + (job.experience || "经验不限")} />
+              <InfoRow label="学历 / 来源" value={(job.education || "学历不限") + " · " + sourceLabel(job.source)} />
             </View>
 
             <View style={styles.spacer} />
@@ -436,6 +463,17 @@ const makeStyles = (colors: ThemeColors, dark: boolean) =>
     chip: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: radius.pill, backgroundColor: colors.surfaceMuted, maxWidth: "48%" },
     chipText: { ...typography.micro, fontWeight: "600", color: colors.textSecondary },
     spacer: { flex: 1 },
+    jobSection: {
+      marginTop: spacing.sm,
+      marginHorizontal: spacing.lg,
+      paddingTop: 8,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+      gap: 3,
+    },
+    jobSectionTitle: { ...typography.micro, fontWeight: "800", letterSpacing: 0.5, color: colors.textMuted },
+    jobSectionText: { ...typography.caption, color: colors.textSecondary, lineHeight: 18 },
+    jobSectionPlaceholder: { ...typography.caption, color: colors.textFaint, lineHeight: 18, fontStyle: "italic" },
     /** 信息区：同卡材质 + 顶部细线，没有独立底色 */
     infoBlock: {
       marginTop: spacing.md,

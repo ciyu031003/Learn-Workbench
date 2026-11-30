@@ -130,7 +130,7 @@ function cleanTitle(t) {
   return String(t || "").replace(/【[^】]*】/g, "").replace(/急聘|急招|高薪|热门/g, "").replace(/\s+/g, " ").trim();
 }
 
-async function scrapeWithBrowser(ctx, site, kw, city, limit) {
+async function scrapeWithBrowser(ctx, site, kw, city, limit, deadline, detailLimit = 8) {
   const page = await ctx.newPage();
   let out = [];
   try {
@@ -164,12 +164,120 @@ async function scrapeWithBrowser(ctx, site, kw, city, limit) {
       }
       if (out.length) break;
     }
+    if (out.length > 0) {
+      const filled = await enrichRows(ctx, site, out, deadline, detailLimit);
+      if (filled > 0) console.log("[detail] %s x %s -> %d/%d 条补充了职位描述", site.name, kw, filled, Math.min(out.length, detailLimit));
+    }
   } catch (e) {
     // 单个组合失败不中断
   } finally {
     await page.close().catch(() => {});
   }
   return out;
+}
+
+/**
+ * 详情页补全：列表页只有卡片摘要，职位描述 / 任职要求 / 公司信息必须在详情页拿。
+ * 同 context 串行打开，单页 18s 超时，失败静默跳过（不阻断整批抓取）。
+ */
+async function enrichRows(ctx, site, rows, deadline, detailLimit) {
+  const targets = rows.slice(0, Math.max(0, detailLimit));
+  let filled = 0;
+  for (const row of targets) {
+    if (!row.url || !/^https?:/i.test(row.url)) continue;
+    if (deadline && Date.now() > deadline - 45_000) break;
+    const page = await ctx.newPage().catch(() => null);
+    if (!page) break;
+    try {
+      await page.goto(row.url, { waitUntil: "domcontentloaded", timeout: 18_000 });
+      await page.waitForTimeout(site.detailWait ?? 1500);
+      const detail = await page.evaluate(extractDetailInPage, site.detail || {});
+      const description = stripHtml(detail.description || "").slice(0, 5000);
+      const requirements = stripHtml(detail.requirements || "").slice(0, 3000);
+      const companyInfo = stripHtml(detail.company || "").slice(0, 600);
+      const logoUrl = String(detail.logo || "").slice(0, 500);
+      if (description.length >= 20) {
+        row.description = description;
+        filled += 1;
+      }
+      if (requirements.length >= 10) row.requirements = requirements;
+      if (companyInfo.length >= 10) row.company_info = companyInfo;
+      if (logoUrl && !row.logo_url) row.logo_url = logoUrl;
+    } catch {
+      // 详情页失败保留列表摘要，不阻断
+    } finally {
+      await page.close().catch(() => {});
+    }
+    await new Promise((r) => setTimeout(r, 250 + Math.random() * 350));
+  }
+  return filled;
+}
+
+/** 在详情页内执行的提取器（Playwright 会序列化此函数） */
+function extractDetailInPage(cfg) {
+  const text = (el) => (el ? String(el.innerText || "").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim() : "");
+  const pick = (selectors) => {
+    for (const selector of selectors || []) {
+      try {
+        const el = document.querySelector(selector);
+        const value = text(el);
+        if (value.length >= 12) return value;
+      } catch {}
+    }
+    return "";
+  };
+  const body = text(document.body);
+  const section = (heads, stops) => {
+    let start = -1;
+    let headLen = 0;
+    for (const head of heads) {
+      const index = body.indexOf(head);
+      if (index >= 0 && (start < 0 || index < start)) {
+        start = index;
+        headLen = head.length;
+      }
+    }
+    if (start < 0) return "";
+    let end = body.length;
+    for (const stop of stops) {
+      const index = body.indexOf(stop, start + headLen + 2);
+      if (index > start && index < end) end = index;
+    }
+    return body.slice(start + headLen, end).trim();
+  };
+
+  let description = pick(cfg.content);
+  let requirements = pick(cfg.requirements);
+  let company = pick(cfg.company);
+
+  // 选择器抓到整块时，优先按标题重新切段
+  const bodyDescription = section(
+    ["职位描述", "岗位职责", "工作职责", "职位信息", "岗位描述"],
+    ["任职要求", "任职资格", "岗位要求", "公司信息", "公司介绍", "公司简介"]
+  );
+  const bodyRequirements = section(
+    ["任职要求", "任职资格", "岗位要求", "任职条件"],
+    ["公司信息", "公司介绍", "公司简介", "工作地址", "职位福利", "福利待遇"]
+  );
+  const bodyCompany = section(
+    ["公司信息", "公司介绍", "公司简介"],
+    ["工作地址", "职位福利", "福利待遇", "工商信息"]
+  );
+
+  if (bodyDescription.length > description.length) description = bodyDescription;
+  if (bodyRequirements.length > requirements.length) requirements = bodyRequirements;
+  if (bodyCompany.length > company.length) company = bodyCompany;
+  if (!description && body.length > 80) description = body.slice(0, 3000);
+
+  const logoEl = document.querySelector("img[class*='logo'], .company-logo img, [class*='company'] img, .logo img");
+  const logo = logoEl ? (logoEl.currentSrc || logoEl.src || "") : "";
+
+  return {
+    description: description.slice(0, 7000),
+    requirements: requirements.slice(0, 4000),
+    company: company.slice(0, 900),
+    logo,
+  };
 }
 
 // ---------- 站点定义 ----------
@@ -200,6 +308,11 @@ function salaryTextOf(text) {
 const SITES = {
   liepin: {
     name: "猎聘",
+    detail: {
+      content: [".job-intro-container", ".job-intro-content", "[class*='job-intro']", ".job-detail-box"],
+      requirements: [".job-qualifications", "[class*='qualification']", ".job-detail-box .paragraph"],
+      company: [".company-info", "[class*='company-info']", ".company-intro"],
+    },
     buildUrl: (kw, city) => "https://www.liepin.com/zhaopin/?key=" + enc(kw) + (city ? "&dq=" + enc(city) : ""),
     selectors: [".job-card-pc-container", "[class*='job-card-pc-container']"],
     parse(d) {
@@ -227,6 +340,11 @@ const SITES = {
   },
   zhilian: {
     name: "智联招聘",
+    detail: {
+      content: [".describtion__detail-content", ".describtion", "[class*='describtion']", ".job-detail-content"],
+      requirements: ["[class*='requirement']", ".describtion__detail-content", ".job-detail-content"],
+      company: [".company-info", "[class*='company-info']", ".company__content"],
+    },
     buildUrl: (kw, city) => "https://sou.zhaopin.com/?jl=" + ((CITY_MAP[city] || {}).zhilian || "489") + "&kw=" + enc(kw),
     selectors: [".job-card", "[class*='job-card']", ".joblist-box__item"],
     extract(root) {
@@ -263,6 +381,11 @@ const SITES = {
   },
   job51: {
     name: "前程无忧",
+    detail: {
+      content: [".job-detail", ".job-desc", ".bmsg.job_msg", "[class*='job-detail']"],
+      requirements: [".job-require", "[class*='job-require']", ".job-detail"],
+      company: [".com_msg", ".company-info", "[class*='company-info']"],
+    },
     buildUrl: (kw, city) => "https://we.51job.com/pc/search?keyword=" + enc(kw) + "&searchType=2" + (city ? "&jobArea=" + ((CITY_MAP[city] || {}).job51 || "") : ""),
     selectors: [".joblist-item", "[class*='joblist-item']", ".j_joblist .e"],
     extract(root) {
@@ -334,6 +457,7 @@ async function main() {
   const LIMIT = Number(flag("--limit", 60));
   const TIMEOUT_MIN = Number(flag("--timeout-min", 25));
   const DRY = has("--dry-run");
+  const DETAIL_LIMIT = Math.max(0, Number(flag("--detail-limit", 8)) || 0);
   const PROXY = flag("--proxy", "") || process.env.JOBS_PROXY || "";
   const storageStateFile = resolveStorageState(flag("--storage-state", ""));
   if (storageStateFile) console.log("[info] 复用登录态 Cookie：%s", storageStateFile);
@@ -384,7 +508,7 @@ async function main() {
       const site = SITES[src];
       if (!site) continue;
       if (Date.now() > deadline) { errors.push(src + ":" + kw + " 跳过（超时）"); break; }
-      const rows = await scrapeWithBrowser(ctx, site, kw, city, Math.min(LIMIT, 50));
+      const rows = await scrapeWithBrowser(ctx, site, kw, city, Math.min(LIMIT, 50), deadline, DETAIL_LIMIT);
       console.log("[ok] %s x %s x %s -> %d 条", site.name, kw, city || "全国", rows.length);
       allRows.push(...rows);
       platformResult[src] = (platformResult[src] || 0) + rows.length;
