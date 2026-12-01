@@ -39,7 +39,8 @@ export default function SettingsPage() {
         <AccountCards account={account} />
       </div>
 
-      <AiSettingsCard scope={account.user?.username} />
+      {/* 账号信息就绪后再渲染，避免 scope 从空变用户名时重挂载、清空正在输入的密钥 */}
+      {account.user ? <AiSettingsCard scope={account.user.username} /> : null}
 
       <AppearanceSection backup={backup} />
 
