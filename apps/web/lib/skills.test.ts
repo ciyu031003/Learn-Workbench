@@ -91,6 +91,24 @@ describe("enrollGapsToTasks (P2)", () => {
     const insert = queryMock.mock.calls.find((c) => String(c[0]).includes("INSERT INTO daily_tasks"));
     expect(insert).toBeTruthy();
   });
+
+  it("skips a gap already added to today's plan", async () => {
+    queryMock.mockImplementation((sql: string) => {
+      if (String(sql).includes("FROM content_topics")) {
+        return Promise.resolve({ rows: [{ id: 403, title: "批量运维工具" }] } as never);
+      }
+      if (String(sql).includes("FROM daily_tasks")) {
+        return Promise.resolve({ rows: [{ exists: 1 }], rowCount: 1 } as never);
+      }
+      return Promise.resolve({ rows: [] } as never);
+    });
+    const created = await enrollGapsToTasks("u-1", [{ skill: "docker", topicId: 403, hours: 8 }]);
+    expect(created).toBe(0);
+    expect(queryMock.mock.calls.some((c) => String(c[0]).includes("INSERT INTO daily_tasks"))).toBe(false);
+    // 已删除任务不参与去重，否则用户删掉后无法从能力盘点重新加入
+    const existsSql = queryMock.mock.calls.find((c) => String(c[0]).includes("SELECT 1 AS exists FROM daily_tasks"));
+    expect(String(existsSql?.[0])).toContain("deleted_at IS NULL");
+  });
 });
 
 

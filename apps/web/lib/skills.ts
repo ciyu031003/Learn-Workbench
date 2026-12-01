@@ -309,6 +309,16 @@ export async function enrollGapsToTasks(userId: string, gaps: { skill: string; t
   for (const g of gaps) {
     const topicTitle = g.topicId ? titleById.get(g.topicId) : null;
     const title = topicTitle ? `学习「${g.skill}」：${topicTitle}` : `学习技能 ${g.skill}`;
+    // 单个技能/模块可能被重复点击：同日同标题同主题已存在时不再插入，避免今日计划里堆重复任务。
+    const existing = await pgPool.query<{ exists: number }>(
+      // 只看未删除任务：用户删掉今日任务后，再从能力盘点加入同一缺口应该能重新建出来。
+      `SELECT 1 AS exists FROM daily_tasks
+        WHERE user_id = $1 AND task_date = $2 AND title = $3
+          AND topic_id IS NOT DISTINCT FROM $4 AND deleted_at IS NULL
+        LIMIT 1`,
+      [userId, today, title, g.topicId]
+    );
+    if ((existing.rowCount ?? existing.rows.length) > 0) continue;
     await pgPool.query(
       `INSERT INTO daily_tasks (user_id, task_date, title, task_type, topic_id)
        VALUES ($1, $2, $3, 'study', $4)`,
