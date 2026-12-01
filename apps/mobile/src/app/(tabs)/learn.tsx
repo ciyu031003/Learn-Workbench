@@ -4,6 +4,7 @@ import { PageWash } from "@/components/demo/page-wash";
 import Animated from "react-native-reanimated";
 
 import { LearnCabinHero } from "@/components/learn/learn-hero";
+import { LearnMomentumCard } from "@/components/learn/learn-momentum";
 import { LearnChapterRail } from "@/components/learn/learn-chapter-rail";
 import { LearnRhythm } from "@/components/learn/learn-rhythm";
 import { LearnAwardRail } from "@/components/learn/learn-award-rail";
@@ -40,8 +41,9 @@ export default function LearnScreen() {
     learnScrollRef,
     learnRefresh,
     entrance,
-    /* ① 学习舱头部 */
+    /* ① 学习舱头部 / 今日动量 */
     cabin,
+    momentum,
     /* ② 章节树 */
     chapterNodes,
     chapterMeta,
@@ -113,8 +115,13 @@ export default function LearnScreen() {
         <LearnCabinHero cabin={cabin} />
       </Animated.View>
 
-      {/* ② 章节树 + 管理条 */}
+      {/* ② 今日学习动量：目标环 + 当前最该做的一步 + 快捷入口 */}
       <Animated.View entering={entrance(1)}>
+        <LearnMomentumCard model={momentum} />
+      </Animated.View>
+
+      {/* ③ 章节树 + 管理条 */}
+      <Animated.View entering={entrance(2)}>
         <LearnChapterRail nodes={chapterNodes} meta={chapterMeta} />
         <LearnShelfActions
           canManage={Boolean(selectedPhase)}
@@ -130,8 +137,8 @@ export default function LearnScreen() {
         />
       </Animated.View>
 
-      {/* ③ 学习节律（近 7 天柱状条 + 学习成果数字） */}
-      <Animated.View entering={entrance(2)}>
+      {/* ④ 学习节律（近 7 天柱状条 + 学习成果数字） */}
+      <Animated.View entering={entrance(3)}>
         <LearnRhythm
           minutes={last7Minutes}
           labels={rhythmLabels}
@@ -141,8 +148,8 @@ export default function LearnScreen() {
         />
       </Animated.View>
 
-      {/* ④ 学习成就（金属卡轨） */}
-      <Animated.View entering={entrance(3)}>
+      {/* ⑤ 学习成就（金属卡轨） */}
+      <Animated.View entering={entrance(4)}>
         <LearnAwardRail
           streak={streak}
           phaseDone={cabin.ring.done}
@@ -152,8 +159,8 @@ export default function LearnScreen() {
         />
       </Animated.View>
 
-      {/* ⑤ 学习工具（今日主线 + 2×3 大卡） */}
-      <Animated.View entering={entrance(4)}>
+      {/* ⑥ 学习工具（2×3 大卡） */}
+      <Animated.View entering={entrance(5)}>
         <LearnToolsSection
           reviewStats={reviewStats}
           learningSummary={learningSummary}
@@ -167,7 +174,7 @@ export default function LearnScreen() {
         />
       </Animated.View>
 
-      {/* ⑥ 底部引言（纯装饰文案） */}
+      {/* ⑦ 底部引言（纯装饰文案） */}
       <Text style={styles.quote}>把今天的动作，记成明天的底气。</Text>
 
       <LearnCustomTopicSheet

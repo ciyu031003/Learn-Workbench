@@ -7,6 +7,10 @@ import {
   buildDecisionRows,
   buildDirection,
   buildGapBars,
+  buildCapabilityModules,
+  buildCareerStrengths,
+  pickCapabilityJob,
+  rankCapabilityJobs,
   buildGapSkillItems,
   buildSubtitle,
   buildWeekActions,
@@ -357,5 +361,80 @@ describe("本周行动 / 决策日志", () => {
     expect(items[1].date).toBe("11-18");
     expect(items[2].date).toBe("11-16");
     expect(items[2].highlight).toBe("前端 · 乌鲁木齐");
+  });
+});
+
+
+describe("领域能力盘点（buildCapabilityModules / buildCareerStrengths）", () => {
+  const gap = (skill: string, hours = 8) => ({
+    skill,
+    topicId: 10,
+    topicTitle: skill + " 入门",
+    estimateHours: hours,
+    enrollable: true,
+    phaseId: 3,
+    phaseTitle: "工程化",
+    phaseKey: "phase-3",
+  });
+
+  it("按岗位计划的阶段分组，并按规范化名称匹配画像等级", () => {
+    const plan = {
+      job: { id: 1, title: "前端", company: "某公司", city: "北京", salaryText: "10-15K", education: "本科", experience: "1-3年" },
+      match: 72,
+      totalHours: 20,
+      estimatedWeeks: 2,
+      phases: [
+        { phaseId: 3, phaseTitle: "工程化", phaseKey: "phase-3", sortOrder: 3, hours: 20, skills: [gap("TypeScript"), gap("Vite", 12)] },
+      ],
+      gaps: [gap("TypeScript"), gap("Vite", 12)],
+    } as never;
+    const skills = [
+      { id: 1, name: "typescript", category: "frontend", level: 2, source: "manual" },
+    ] as never;
+    const modules = buildCapabilityModules(plan, skills);
+    expect(modules).toHaveLength(1);
+    expect(modules[0]).toMatchObject({ key: "phase-3", title: "工程化", hours: 20 });
+    expect(modules[0].skills[0]).toMatchObject({ skill: "TypeScript", currentLevel: 2, targetLevel: 3, hours: 8 });
+    expect(modules[0].skills[1]).toMatchObject({ skill: "Vite", currentLevel: null, hours: 12 });
+  });
+
+  it("没有岗位计划时返回空数组", () => {
+    expect(buildCapabilityModules(null, [])).toEqual([]);
+  });
+
+  it("优势只收 Lv3 以上，按等级降序、同级按名称，最多 6 条", () => {
+    const skills = [
+      { id: 1, name: "Zeta", category: "frame", level: 3, source: "manual" },
+      { id: 2, name: "Alpha", category: "frame", level: 4, source: "manual" },
+      { id: 3, name: "Beta", category: "lang", level: 3, source: "manual" },
+      { id: 4, name: "Low", category: "lang", level: 2, source: "manual" },
+    ] as never;
+    const strengths = buildCareerStrengths(skills);
+    expect(strengths.map((item) => item.label)).toEqual(["Alpha", "Beta", "Zeta"]);
+    expect(strengths[0].detail).toBe("Lv4 · frame");
+  });
+
+  it("盘点岗位优先有缺失技能的岗位，全部无缺口时保持雷达顺序", () => {
+    const top = [
+      { jobId: 1, title: "A", company: "a", deadlineLabel: null, missingSkills: [] },
+      { jobId: 2, title: "B", company: "b", deadlineLabel: null, missingSkills: [{ skill: "TS" }] },
+      { jobId: 3, title: "C", company: "c", deadlineLabel: null },
+    ];
+    expect(rankCapabilityJobs(top).map((job) => job.jobId)).toEqual([2, 1, 3]);
+    expect(pickCapabilityJob(top)?.jobId).toBe(2);
+    expect(pickCapabilityJob(top.slice(0, 1))?.jobId).toBe(1);
+    expect(pickCapabilityJob([])).toBeNull();
+  });
+
+  it("盘点岗位只看前 5 个，避免为了找缺口扫描全量", () => {
+    const top = Array.from({ length: 8 }, (_, index) => ({
+      jobId: index + 1,
+      title: "J" + index,
+      company: "c",
+      deadlineLabel: null,
+      missingSkills: index === 6 ? [{ skill: "TS" }] : [],
+    }));
+    expect(pickCapabilityJob(top)?.jobId).toBe(1);
+    expect(rankCapabilityJobs(top)).toHaveLength(5);
   });
 });

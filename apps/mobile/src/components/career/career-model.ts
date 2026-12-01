@@ -1,4 +1,4 @@
-import type { CareerReadiness, ReadinessDimension, UserSkillView } from "@learn-workbench/shared/schemas";
+import type { CareerReadiness, JobLearningPlan, ReadinessDimension, SkillGapItem, UserSkillView } from "@learn-workbench/shared/schemas";
 
 /**
  * 职业页纯数据层（V7 决策工作台）。
@@ -178,6 +178,100 @@ export interface CareerLogItem {
   prefix: string;
   highlight: string;
   suffix: string;
+}
+
+/** 能力盘点中的一条技能：当前画像等级 + 岗位缺口计划 */
+export interface CareerCapabilitySkill {
+  key: string;
+  skill: string;
+  /** 画像里没有该技能时为 null（UI 显示「未掌握」） */
+  currentLevel: number | null;
+  targetLevel: number;
+  hours: number | null;
+  topicTitle: string | null;
+  enrollable: boolean;
+  gap: SkillGapItem;
+}
+
+/** 能力盘点中的一个学习模块（按岗位计划的路线图阶段分组） */
+export interface CareerCapabilityModule {
+  key: string;
+  title: string;
+  hours: number;
+  skills: CareerCapabilitySkill[];
+}
+
+/** 已达标技能（优势） */
+export interface CareerStrength {
+  key: string;
+  label: string;
+  detail: string;
+}
+
+const skillKey = (name: string) => name.trim().toLowerCase();
+
+/**
+ * 岗位学习计划 → 模块化能力盘点。
+ * 模块顺序严格沿用服务端 plan.phases 的学习顺序；技能等级按规范化名称匹配用户画像。
+ */
+export function buildCapabilityModules(
+  plan: JobLearningPlan | null,
+  skills: UserSkillView[]
+): CareerCapabilityModule[] {
+  if (!plan) return [];
+  const levelByName = new Map(skills.map((skill) => [skillKey(skill.name), skill.level]));
+  return plan.phases
+    .filter((phase) => phase.skills.length > 0)
+    .map((phase, index) => {
+      const moduleKey = phase.phaseId != null ? "phase-" + phase.phaseId : "other-" + index;
+      return {
+        key: moduleKey,
+        title: phase.phaseTitle?.trim() || "其他学习内容",
+        hours: Math.max(0, phase.hours),
+        skills: phase.skills.map((gap) => ({
+          key: moduleKey + ":" + gap.skill,
+          skill: gap.skill,
+          currentLevel: levelByName.get(skillKey(gap.skill)) ?? null,
+          targetLevel: SKILL_GAP_LEVEL,
+          hours: gap.estimateHours,
+          topicTitle: gap.topicTitle,
+          enrollable: gap.enrollable,
+          gap,
+        })),
+      };
+    });
+}
+
+/** 能力盘点最多看雷达前 5 个岗位，避免为了找缺口扫描全量计划 */
+export const CAPABILITY_PLAN_SCAN_LIMIT = 5;
+
+/**
+ * 能力盘点的岗位排序：雷达已按匹配度排序，这里只把「有缺失技能」的岗位提前，
+ * 因为只有存在缺口时才谈得上盘点优势 / 不足；全都没有缺口时保持雷达顺序。
+ */
+export function rankCapabilityJobs(top: RadarJobLite[], limit = CAPABILITY_PLAN_SCAN_LIMIT): RadarJobLite[] {
+  const ranked = top.slice(0, Math.max(1, limit));
+  const withGaps = ranked.filter((job) => (job.missingSkills?.length ?? 0) > 0);
+  const withoutGaps = ranked.filter((job) => (job.missingSkills?.length ?? 0) === 0);
+  return [...withGaps, ...withoutGaps];
+}
+
+/** 盘点默认岗位：优先有缺口的最高匹配岗位；没有缺口时回落到雷达首位。 */
+export function pickCapabilityJob(top: RadarJobLite[], limit = CAPABILITY_PLAN_SCAN_LIMIT): RadarJobLite | null {
+  return rankCapabilityJobs(top, limit)[0] ?? null;
+}
+/** 优势技能：画像里达到 Lv3 的技能，按等级降序、同级按名称，最多 6 条。 */
+export function buildCareerStrengths(skills: UserSkillView[]): CareerStrength[] {
+  return skills
+    .filter((skill) => skill.level >= SKILL_GAP_LEVEL)
+    .slice()
+    .sort((a, b) => (b.level !== a.level ? b.level - a.level : a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    .slice(0, 6)
+    .map((skill) => ({
+      key: String(skill.id),
+      label: skill.name,
+      detail: "Lv" + skill.level + (skill.category ? " · " + skill.category : ""),
+    }));
 }
 
 /* ================= 既有纯函数（保持原行为，单测锁定） ================= */

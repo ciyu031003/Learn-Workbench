@@ -14,6 +14,7 @@ import { useReducedMotion } from "@/lib/motion";
 import { isMotionActive } from "@/theme/motion";
 import { usePullRefresh } from "@/lib/use-pull-refresh";
 import { pct } from "@learn-workbench/shared/dates";
+import { todayISOInZone } from "@learn-workbench/shared/domains";
 import type { Phase } from "@learn-workbench/shared/schemas";
 import { mainPhases } from "@learn-workbench/content/roadmap";
 import { getLearningTrackNow, useLearningTrack, useLearningTracks } from "@/lib/content-store";
@@ -90,6 +91,21 @@ export type LearnChapterNode = {
 };
 
 /** 学习舱头部（eyebrow + 两行标题 + 环 + 说明 + chips + 通栏 CTA）的展示模型 */
+export type LearnMomentumModel = {
+  goalMinutes: number;
+  todayMinutes: number;
+  goalPercent: number;
+  goalReached: boolean;
+  streak: number;
+  kicker: string;
+  title: string;
+  meta: string;
+  cta: string;
+  ctaA11y: string;
+  onCta: () => void;
+  secondary: { key: "tasks" | "review" | "exam408"; label: string; a11y: string; onPress: () => void }[];
+};
+
 export type LearnCabinModel = {
   eyebrow: string;
   /** 两行大标题：源标题里的「+」折成换行 + 「与」，与 demo 同断行 */
@@ -127,6 +143,11 @@ export function useLearnScreen() {
   /** v19-M8：TabBar 双击回顶 */
   const learnScrollRef = useRef<ScrollView>(null);
   useScrollToTopHandler("/learn", learnScrollRef);
+  const tasks = useAppStore((s) => s.tasks);
+  /** 今日计划：学习首页的“下一步”优先消费职业缺口生成的任务，形成职业 → 学习的闭环。 */
+  const todayKey = todayISOInZone();
+  const todayTasks = useMemo(() => tasks.filter((task) => task.taskDate === todayKey), [tasks, todayKey]);
+  const openTodayTasks = useMemo(() => todayTasks.filter((task) => !task.done), [todayTasks]);
   const progress = useAppStore((s) => s.progress);
   const sessions = useAppStore((s) => s.sessions);
   const token = useAppStore((s) => s.token);
@@ -603,6 +624,86 @@ export function useLearnScreen() {
     };
   })();
 
+  /**
+   * 今日学习动量：把「每日目标 + 连续天数 + 当前最该做的一步」收进一张卡。
+   * 优先级：到期复习 > 今日未完成任务 > 上次阅读 > 408 速刷。
+   * 不新增接口：复习数、任务、阅读进度、专注统计都来自页面已有的 store / 请求。
+   */
+  const momentum = useMemo<LearnMomentumModel>(() => {
+    const goalMinutes = 25;
+    const goalPercent = Math.min(1, todayMinutes / goalMinutes);
+    const goalReached = todayMinutes >= goalMinutes;
+    const openCount = openTodayTasks.length;
+    const doneCount = todayTasks.length - openCount;
+    const nextTask = openTodayTasks[0];
+    let kicker = "今天从一小步开始";
+    let title = "408 速刷 10 题";
+    let meta = "先做 10 题，找到今天的学习状态";
+    let cta = "去 408 专区";
+    let onCta = () => router.push("/exam-408" as never);
+
+    if (reviewStats?.remoteOk && reviewStats.due > 0) {
+      kicker = "今日热身";
+      title = "先清 " + reviewStats.due + " 个到期复习";
+      meta = "5 分钟唤醒记忆，再进入新内容";
+      cta = "开始复习";
+      onCta = () => router.push("/quiz/review" as never);
+    } else if (nextTask) {
+      kicker = "今日计划";
+      title = nextTask.title;
+      meta = "今日 " + doneCount + "/" + todayTasks.length + " 已完成" + (openCount > 0 ? " · 还剩 " + openCount + " 项" : "");
+      cta = "接着完成";
+      onCta = () => router.push("/tasks" as never);
+    } else if (resume) {
+      kicker = "继续上次";
+      title = continueCard.title;
+      meta = continueCard.meta;
+      cta = continueCard.cta;
+      onCta = continueCard.onPress;
+    }
+
+    if (goalReached) {
+      kicker = "今日目标已达成";
+      meta = (stats.streak > 0 ? "连续 " + stats.streak + " 天 · " : "") + "想加练一组也随时可以";
+    } else if (stats.streak > 0) {
+      meta += " · 连续 " + stats.streak + " 天";
+    }
+
+    return {
+      goalMinutes,
+      todayMinutes,
+      goalPercent,
+      goalReached,
+      streak: stats.streak,
+      kicker,
+      title,
+      meta,
+      cta,
+      ctaA11y: title + "，" + cta,
+      onCta,
+      secondary: [
+        {
+          key: "tasks",
+          label: todayTasks.length > 0 ? "今日任务 " + doneCount + "/" + todayTasks.length : "今日任务",
+          a11y: "打开今日任务",
+          onPress: () => router.push("/tasks" as never),
+        },
+        {
+          key: "review",
+          label: reviewStats?.due ? "复习 " + reviewStats.due : "复习",
+          a11y: "打开复习与错题",
+          onPress: () => router.push("/quiz/review" as never),
+        },
+        {
+          key: "exam408",
+          label: "408 冲刺",
+          a11y: "打开 408 考研专区",
+          onPress: () => router.push("/exam-408" as never),
+        },
+      ],
+    };
+  }, [todayMinutes, todayTasks.length, openTodayTasks, reviewStats, resume, continueCard, stats.streak]);
+
   /* ==================================================================== *
    * v7 学习舱：头部 / 章节树 / 节律 / 管理的展示模型
    * 全部从既有数据派生（roadmap + progress + sessions + learningAttempts），不新增接口。
@@ -728,7 +829,8 @@ export function useLearnScreen() {
     stageDragging,
     /* ① 页头 */
     headSub,
-    /* ② 学习 hero */
+    /* ② 学习 hero / 今日动量 */
+    momentum,
     roadmapLoading,
     roadmap,
     currentPhaseNumber,

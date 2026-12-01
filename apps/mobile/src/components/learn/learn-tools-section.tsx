@@ -1,8 +1,6 @@
 import { router } from "expo-router";
-import { Text, View } from "react-native";
+import { Text } from "react-native";
 
-import { Icon } from "@/components/ui/icon";
-import { PressableScale } from "@/components/pressable-scale";
 import { SectionTitle } from "@/components/v2/section-title";
 import { useTheme } from "@/theme";
 
@@ -44,14 +42,6 @@ export function LearnToolsSection({
   const goReview = () => router.push("/quiz/review" as never);
   const goBank = () => router.push("/quiz" as never);
   const go408 = () => router.push("/exam-408" as never);
-
-  const goalLeft = Math.max(0, DAILY_QUESTION_GOAL - learningSummary.today);
-  const focus =
-    reviewStats?.remoteOk && reviewStats.due > 0
-      ? { icon: "alarm" as const, title: "先清 " + reviewStats.due + " 道到期复习", meta: "按记忆曲线排期 · 错题 " + reviewStats.wrong, cta: "去复习", onPress: goReview }
-      : goalLeft > 0
-        ? { icon: "target" as const, title: "今天还差 " + goalLeft + " 题", meta: "已完成 " + learningSummary.today + " / " + DAILY_QUESTION_GOAL, cta: "去刷题", onPress: goBank }
-        : { icon: "flag" as const, title: "今日题量已完成", meta: "再读一章或刷一组 408 卡", cta: "去 408", onPress: go408 };
 
   const reviewProgress =
     reviewStats && reviewStats.total > 0 ? reviewStats.mastered / reviewStats.total : undefined;
@@ -151,28 +141,6 @@ export function LearnToolsSection({
         right={<Text style={styles.sectionMeta}>6 个入口</Text>}
         style={styles.sectionTitle}
       />
-
-      <PressableScale
-        haptic
-        scaleTo={0.985}
-        hitSlop={4}
-        onPress={focus.onPress}
-        style={styles.focusBar}
-        accessibilityRole="button"
-        accessibilityLabel={focus.title + "，" + focus.cta}
-      >
-        <View style={styles.focusIcon}>
-          <Icon name={focus.icon} size={19} weight="duotone" color={colors.primary} />
-        </View>
-        <View style={styles.focusBody}>
-          <Text style={styles.focusTitle} numberOfLines={1}>{focus.title}</Text>
-          <Text style={styles.focusMeta} numberOfLines={1}>{focus.meta}</Text>
-        </View>
-        <View style={styles.focusCta}>
-          <Text style={styles.focusCtaText}>{focus.cta}</Text>
-          <Icon name="chevron" size={12} weight="bold" color="#FFFFFF" />
-        </View>
-      </PressableScale>
 
       <LearnToolsGrid items={items} />
     </>

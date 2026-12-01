@@ -1,6 +1,6 @@
 import { StyleSheet } from "react-native";
 
-import { radius, shadows, typography } from "@/theme/tokens";
+import { radius, shadows, tabularNums, typography } from "@/theme/tokens";
 import type { ThemeColors } from "@/theme/tokens";
 import { withAlpha } from "@/lib/chart-math";
 
@@ -91,6 +91,60 @@ export const makeStyles = (colors: ThemeColors) =>
     },
     /** 主色 CTA 上的白字：与 PrimaryButton / emptyPrimaryText 同一约定（品牌蓝在明暗两档都吃白字） */
     ctaText: { ...typography.callout, fontWeight: "700", color: "#FFFFFF" },
+
+    /* ---------------- ② 今日学习动量（目标环 + 下一步 + 快捷入口） ---------------- */
+    momentumCard: {
+      backgroundColor: colors.surfaceStrong,
+      borderRadius: radius.panel,
+      borderWidth: StyleSheet.hairlineWidth * 2,
+      borderColor: colors.border,
+      padding: 14,
+      gap: 10,
+      overflow: "hidden",
+      ...shadows.card,
+    },
+    momentumTop: { flexDirection: "row", alignItems: "center", gap: 12 },
+    momentumRing: { alignItems: "center", justifyContent: "center" },
+    momentumValue: { ...typography.caption, fontWeight: "800", color: colors.text, ...tabularNums },
+    momentumUnit: { ...typography.micro, color: colors.textMuted, marginTop: -1 },
+    momentumCopy: { flex: 1, minWidth: 0, gap: 2 },
+    momentumKicker: { ...typography.eyebrow, color: colors.primary, letterSpacing: 0.9 },
+    momentumTitle: { ...typography.callout, fontWeight: "800", color: colors.text },
+    momentumMeta: { ...typography.micro, color: colors.textMuted },
+    streakPill: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 3,
+      paddingHorizontal: 7,
+      paddingVertical: 4,
+      borderRadius: radius.pill,
+      backgroundColor: colors.warningSoft,
+    },
+    streakText: { ...typography.eyebrow, fontWeight: "700", color: colors.warning, ...tabularNums },
+    momentumCta: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 8,
+      minHeight: 40,
+      paddingHorizontal: 12,
+      borderRadius: radius.control,
+      backgroundColor: colors.primarySoft,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: withAlpha(colors.primary, 0.24),
+    },
+    momentumCtaText: { ...typography.caption, fontWeight: "800", color: colors.primary },
+    quickRow: { flexDirection: "row", gap: 6 },
+    quickChip: {
+      flex: 1,
+      minHeight: 30,
+      paddingHorizontal: 6,
+      borderRadius: radius.sm,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: colors.surfaceMuted,
+    },
+    quickChipText: { ...typography.eyebrow, color: colors.textSecondary, textAlign: "center" },
 
     /* ---------------- ② 章节树（垂直轨道） ---------------- */
     railWrap: { position: "relative" },

@@ -8,6 +8,7 @@ import { makeStyles } from "@/components/career/career-styles";
 import { CareerDecisionMatrix } from "@/components/career/career-decision-matrix";
 import { CareerFunnel } from "@/components/career/career-funnel";
 import { CareerGapBars } from "@/components/career/career-gap-bars";
+import { CareerCapabilityMap } from "@/components/career/career-capability-map";
 import { CareerNorthStar } from "@/components/career/career-north-star";
 import { CareerPageHead } from "@/components/career/career-page-head";
 import { CareerDeckIntro } from "@/components/career/career-deck-intro";
@@ -52,6 +53,14 @@ export default function CareerScreen() {
     gapMeta,
     gapEnrolling,
     handleGenerateGaps,
+    careerPlan,
+    capabilityModules,
+    careerStrengths,
+    enrollingKey,
+    handleEnrollGap,
+    handleEnrollModule,
+    handleGoTasks,
+    handleOpenTargetJob,
     funnelRows,
     hasApplications,
     funnelMeta,
@@ -105,11 +114,35 @@ export default function CareerScreen() {
           <CareerDecisionMatrix rows={decisionRows} />
         </Animated.View>
 
-        {/* ③ 技能缺口：level<3 的前 3 条 + 一键生成学习任务（唯一写操作） */}
-        <SectionTitle title="技能缺口" right={<Text style={styles.sectionMeta}>{gapMeta}</Text>} style={styles.section} />
+        {/* ③ 领域能力盘点：目标岗位计划可用时按模块展示优势 / 待补，并支持单技能或单模块加入今日计划；
+            计划不可用时回落到原来的 3 条技能缺口 + 一键生成，保持旧动线。 */}
+        <SectionTitle
+          title={careerPlan ? "领域能力盘点" : "技能缺口"}
+          right={
+            <Text style={styles.sectionMeta}>
+              {careerPlan
+                ? "匹配 " + careerPlan.match + "% · 约 " + Math.round(careerPlan.totalHours) + "h"
+                : gapMeta}
+            </Text>
+          }
+          style={styles.section}
+        />
         <Animated.View entering={entrance(2)}>
-          {/* CTA 上的 N 与列出的条数一致（3 条）；总缺口数在区块标题右侧 */}
-          <CareerGapBars bars={gapBars} count={gapBars.length} enrolling={gapEnrolling} onGenerate={handleGenerateGaps} />
+          {careerPlan ? (
+            <CareerCapabilityMap
+              direction={direction}
+              plan={careerPlan}
+              modules={capabilityModules}
+              strengths={careerStrengths}
+              enrollingKey={enrollingKey}
+              onEnrollGap={handleEnrollGap}
+              onEnrollModule={handleEnrollModule}
+              onGoTasks={handleGoTasks}
+              onOpenJob={handleOpenTargetJob}
+            />
+          ) : (
+            <CareerGapBars bars={gapBars} count={gapBars.length} enrolling={gapEnrolling} onGenerate={handleGenerateGaps} />
+          )}
         </Animated.View>
 
         {/* ④ 投递漏斗：收藏 / 已投 / 笔试 / 面试 / Offer，右侧是逐级转化率 */}

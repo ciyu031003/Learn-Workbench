@@ -12,6 +12,7 @@ import { useLearningTrack } from "@/lib/content-store";
 import { recordCrumb } from "@/lib/crash-capture";
 import { BottomSheet } from "@/components/bottom-sheet";
 import { Card } from "@/components/card";
+import { Exam408TodayCard } from "@/components/exam-408-today";
 import { EmptyState } from "@/components/empty-state";
 import { ThemedIcon } from "@/components/themed-icon";
 import { PressableScale } from "@/components/pressable-scale";
@@ -407,6 +408,15 @@ function Exam408Content({ track }: { track: LearningTrack }) {
 
         {/* P11：统一「学习方式」三入口（精读 / 演示 / 刷卡）。放在 Tab 之外，学习与刷题视角都能看到；
             精读入口不再依赖当前科目——目录页自带科目切换。 */}
+        {/* 今日冲刺：把刷卡统计变成一张低门槛的“现在开始”卡 */}
+        <Animated.View entering={entrance(1)}>
+          <Exam408TodayCard
+            board={board}
+            loading={dashboardLoading}
+            onStart={() => router.push("/exam-408-drill" as never)}
+          />
+        </Animated.View>
+
         <Animated.View entering={entrance(1)}>
           <LearningModes styles={styles} colors={colors} />
         </Animated.View>
