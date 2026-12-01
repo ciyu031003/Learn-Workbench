@@ -217,6 +217,8 @@ export default function Exam408DrillScreen() {
   const activeLoading = scope === "mistake" ? mistakeLoading : loading;
   const cards = activeQueue?.cards ?? [];
   const card = index < cards.length ? cards[index] : null;
+  /** 短题（如「协议三要素？」）整屏卡会留下大块空白：仅对短题干做垂直居中，长题仍从顶部开始可滚动。 */
+  const shortQuestion = card ? toPlainText(card.question).length <= 48 : false;
   const finished = cards.length > 0 && index >= cards.length;
   const activeOrder = scope === "mistake" ? mistakeOrder : queueOrder;
   const progressTotal = Math.max(activeOrder.length, cards.length);
@@ -1042,7 +1044,7 @@ export default function Exam408DrillScreen() {
                     <ScrollView
                       key={card.key + "-front"}
                       style={styles.faceScroll}
-                      contentContainerStyle={styles.faceContent}
+                      contentContainerStyle={[styles.faceContent, shortQuestion && styles.faceContentShort]}
                       showsVerticalScrollIndicator={false}
                     >
                       <View style={styles.cardMetaRow}>
@@ -1067,7 +1069,9 @@ export default function Exam408DrillScreen() {
                           </Text>
                         </View>
                       </View>
-                      <RichText text={card.question} style={styles.questionText} />
+                      <View style={shortQuestion ? styles.questionCenter : undefined}>
+                        <RichText text={card.question} style={styles.questionText} />
+                      </View>
                       <View style={styles.faceHintRow}>
                         <ThemedIcon name="eye-outline" size={15} color="#9FD2F4" />
                         <Text style={[styles.faceHint, styles.faceHintActive]}>
@@ -1557,6 +1561,9 @@ const makeStyles = (colors: ThemeColors) =>
     facePress: { flex: 1 },
     faceScroll: { flex: 1 },
     faceContent: { padding: spacing.lg, gap: spacing.sm },
+    /** 短题干垂直居中；长内容不套用，避免 flex 居中把顶部裁掉。 */
+    faceContentShort: { flexGrow: 1 },
+    questionCenter: { flexGrow: 1, justifyContent: "center" },
     cardMetaRow: { flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" },
     chapterBadge: {
       borderRadius: radius.pill,
