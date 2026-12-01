@@ -46,6 +46,11 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 const DEFAULT_KEYWORDS = ["前端工程师", "网络安全", "数据分析"];
 const DEFAULT_PLATFORMS = ["liepin", "zhilian", "job51"];
+/** 猎聘移动站 dqs 城市码：未列出的城市走 410（全国），再按卡片城市过滤。 */
+const LIEPIN_CITY_CODES = {
+  "北京": "010", "上海": "020", "广州": "050020", "深圳": "050090",
+  "杭州": "070020", "成都": "090020", "南京": "060020", "武汉": "170020",
+};
 
 
 // ---------- 工具 ----------
@@ -147,7 +152,8 @@ async function scrapeWithBrowser(ctx, site, kw, city, limit, deadline, detailLim
     for (const sel of site.selectors) {
       const cards = await page.$$(sel);
       if (!cards || cards.length === 0) continue;
-      for (const card of cards.slice(0, limit)) {
+      const scan = cards.slice(0, Math.min(cards.length, Math.max(limit * 5, 20)));
+      for (const card of scan) {
         try {
           let data = await card.evaluate((root) => {
             const text = (root.innerText || "").replace(/\s+/g, " ").trim();
@@ -158,7 +164,11 @@ async function scrapeWithBrowser(ctx, site, kw, city, limit, deadline, detailLim
           });
           if (site.extract) data = await card.evaluate(site.extract);
           const item = site.parse(data, { kw, city });
-          if (item && item.source_job_id && item.title) out.push(item);
+          if (item && item.source_job_id && item.title) {
+            const cityOk = !site.filterCity || !city || !item.city || item.city.includes(city) || city.includes(item.city);
+            const keywordOk = !site.filterKeyword || !kw || String(data.titleRaw || data.text || "").includes(kw.slice(0, 2));
+            if (cityOk && keywordOk) out.push(item);
+          }
         } catch {}
         if (out.length >= limit) break;
       }
@@ -308,32 +318,67 @@ function salaryTextOf(text) {
 const SITES = {
   liepin: {
     name: "猎聘",
+    detailWait: 2000,
     detail: {
       content: [".job-intro-container", ".job-intro-content", "[class*='job-intro']", ".job-detail-box"],
       requirements: [".job-qualifications", "[class*='qualification']", ".job-detail-box .paragraph"],
       company: [".company-info", "[class*='company-info']", ".company-intro"],
     },
-    buildUrl: (kw, city) => "https://www.liepin.com/zhaopin/?key=" + enc(kw) + (city ? "&dq=" + enc(city) : ""),
-    selectors: [".job-card-pc-container", "[class*='job-card-pc-container']"],
-    parse(d) {
+    // 桌面站会被风控清成 about:blank；移动站可稳定渲染。dqs 用城市码，未知城市走全国 410 再按卡片城市过滤。
+    buildUrl: (kw, city) => {
+      const code = LIEPIN_CITY_CODES[city] || "410";
+      return "https://m.liepin.com/zhaopin/?keyword=" + enc(kw) + "&dqs=" + code;
+    },
+    filterCity: true,
+    filterKeyword: true,
+    selectors: [".job-card"],
+    extract(root) {
+      const text = (root.innerText || "").replace(/\s+/g, " ").trim();
+      const titleRaw = (root.querySelector("h3 span")?.innerText || "").replace(/\s+/g, " ").trim() || text.slice(0, 40);
+      const salary = (root.querySelector("h3 small")?.innerText || "").replace(/\s+/g, " ").trim();
+      const company = (root.querySelector(".job-card-company")?.innerText || "").replace(/\s+/g, " ").trim();
+      const labels = [...root.querySelectorAll(".job-card-labels label")]
+        .map((el) => (el.innerText || "").replace(/\s+/g, " ").trim())
+        .filter(Boolean);
+      let ext = {};
+      try { ext = JSON.parse(root.getAttribute("data-tlg-ext") || "{}"); } catch {}
+      return {
+        text, titleRaw, salary, company, labels,
+        jobId: String(ext.job_id || ""),
+        jobKind: String(ext.job_kind || ""),
+        ad: Boolean(root.querySelector(".adv-flag")),
+      };
+    },
+    parse(d, ctx) {
+      if (d.ad) return null;
       const t = d.text;
       const cityM = t.match(/【\s*([^【】\-]+?)\s*[-—]\s*([^【】]*?)\s*】/);
-      const salary = salaryTextOf(t);
+      const salary = d.salary || salaryTextOf(t);
       const sm = parseSalary(salary);
       const expM = t.match(/(经验不限|在校|应届|1年以下|\d+-\d+年|\d+年以下|\d+年以上|\d+年)/);
       const eduM = t.match(/(博士|硕士|统招本科|本科|大专|学历不限)/);
       const edu = eduM ? eduM[1] : "";
+      const loc = (d.labels || [])[0] || "";
+      const [locCity, locDistrict] = loc.split(/[-·]/);
+      const jobId = d.jobId || (d.titleRaw ? hashId([d.titleRaw, t, "liepin"].join("|")) : "");
+      // kind=1 是猎头职位 /a/<id>.shtml；kind=2 是企业职位 /job/<id+1e9>.shtml。
+      const detailUrl = d.jobId
+        ? (d.jobKind === "1"
+            ? "https://m.liepin.com/a/" + d.jobId + ".shtml"
+            : "https://m.liepin.com/job/" + (Number(d.jobId) + 1000000000) + ".shtml")
+        : "https://m.liepin.com/zhaopin/?keyword=" + enc((ctx && ctx.kw) || "");
       return {
         source: "liepin",
-        source_job_id: (d.href.match(/job\/(\d+)/) || [])[1] || "",
-        title: cleanTitle(d.titleRaw.split("【")[0]),
-        company: edu ? companyAfter(t, edu) : "",
-        city: cityM ? cityM[1].trim() : "",
-        district: cityM ? cityM[2].trim() : "",
+        source_job_id: jobId,
+        title: cleanTitle(d.titleRaw),
+        company: d.company || (edu ? companyAfter(t, edu) : ""),
+        city: cityM ? cityM[1].trim() : (locCity || ""),
+        district: cityM ? cityM[2].trim() : (locDistrict || ""),
         salary_min: sm[0], salary_max: sm[1], salary_text: salary,
-        experience: expM ? expM[0] : "", education: edu,
+        experience: expM ? expM[0] : ((d.labels || [])[1] || ""),
+        education: edu || ((d.labels || [])[2] || ""),
         tags: [], description: "", requirements: "", company_info: "",
-        url: d.href.startsWith("http") ? d.href : "https://www.liepin.com" + d.href,
+        url: detailUrl,
         logo_url: "", published_at: new Date().toISOString(),
       };
     },
@@ -445,7 +490,8 @@ function resolveStorageState(explicit) {
   const cands = [];
   if (explicit) cands.push(explicit);
   if (process.env.JOBS_STORAGE_STATE) cands.push(process.env.JOBS_STORAGE_STATE);
-  cands.push(path.join(REPO_ROOT, "config", "job-hosts", "storageState.json"));
+  // 不默认读取 config/job-hosts/storageState.json：旧 Cookie 会把 51job 带到登录页，
+  // 也会让猎聘直接清空成 about:blank。需要登录态时用 --storage-state 显式指定。
   return cands.find((p) => p && fsmod.existsSync(p)) || null;
 }
 
@@ -480,8 +526,12 @@ async function main() {
       }
     }
     let combosList = [...combos].map((s) => JSON.parse(s));
+    const onlyPlatforms = flag("--platforms", "").split(",").map((x) => x.trim()).filter(Boolean);
+    console.log("[info] 平台过滤：%s", onlyPlatforms.join(",") || "全部");
+    if (onlyPlatforms.length) combosList = combosList.filter(([p]) => onlyPlatforms.includes(p));
     if (!combosList.length) {
-      for (const p of DEFAULT_PLATFORMS) for (const kw of DEFAULT_KEYWORDS) combosList.push([p, kw, ""]);
+      const fallbackPlatforms = onlyPlatforms.length ? DEFAULT_PLATFORMS.filter((p) => onlyPlatforms.includes(p)) : DEFAULT_PLATFORMS;
+      for (const p of fallbackPlatforms) for (const kw of DEFAULT_KEYWORDS) combosList.push([p, kw, ""]);
     }
     console.log("[info] 浏览器爬虫：组合 %d 个，平台 %s，limit=%d", combosList.length, [...platforms].join(","), LIMIT);
 
