@@ -1,201 +1,134 @@
 "use client";
 
 /**
- * Dashboard 客户端渲染层（S6-2）：首屏数据来自 dashboard/page.tsx（Server Component）的 props，
- * 不再在挂载时 fetch /api/dashboard 与 /api/wellbeing/today；交互后用 router.refresh() 取最新 RSC。
+ * 成长驾驶舱（Web 专属）。
+ *
+ * 移动端回答“现在做什么”；Web 首页回答“我走到哪了、差在哪、下一步补什么”。
+ * 所有数据来自真实接口聚合（lib/insights.ts），没有演示数据。
  */
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { CareerReadiness, DashboardSummary, WellbeingToday } from "@learn-workbench/shared/schemas";
+import type { CareerReadiness, DashboardSummary } from "@learn-workbench/shared/schemas";
 import { taskTypeLabels } from "@learn-workbench/shared/labels";
 import { formatDateCN, todayISO } from "@learn-workbench/shared/dates";
 import { todayISOInZone } from "@learn-workbench/shared/domains";
-import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ProgressRing } from "@/components/ui/progress-ring";
 import { Input } from "@/components/ui/input";
-import { QuoteWidget } from "@/components/quote-widget";
-import { DomainIcon } from "@/components/domain-icon";
+import { Celebration } from "@/components/celebration";
+import { CapabilityRadar } from "@/components/insights/radar-chart";
+import { PulseBars } from "@/components/insights/pulse-bars";
+import { EnrollGapsButton } from "@/components/insights/enroll-gaps-button";
 import { useDomainStore } from "@/store/domain-store";
 import { useToastStore } from "@/store/toast-store";
-import { ExerciseSheet } from "@/components/sport/exercise-sheet";
-import { Celebration } from "@/components/celebration";
-import { StatCards, type Stat } from "@/components/application/dashboard/stat-cards";
-import { LazyOrdersChartCard, LazyRevenueChartCard } from "@/components/application/dashboard/lazy-chart-cards";
-import { ProgressBar } from "@/components/base/progress/progress";
-import {
-  RiFireLine,
-  RiListCheck2,
-  RiRocketLine,
-  RiTimeLine,
-} from "@remixicon/react";
 import { cn } from "@/lib/utils";
+import { formatHours, formatWeeks, rankGapSkills, taskCompletionPercent, type GrowthInsight } from "@/lib/insight-model";
+import { formatSkillName, formatTaskTitle } from "@/lib/skill-labels";
+import { computeFocusStreak } from "@/lib/insight-model";
 import {
-  Target,
-  Activity,
-  TrendingUp,
-  CheckCircle2,
-  Circle,
   ArrowRight,
-  Play,
-  Droplets,
-  Zap,
-  Flame,
-  Plus,
+  ArrowUpRight,
   BookOpen,
-  Dumbbell,
-  Pencil,
+  CalendarCheck,
+  Check,
+  Play,
+  Plus,
+  Target,
 } from "lucide-react";
 
 function greeting(): string {
-  const h = new Date().getHours();
-  if (h < 6) return "夜深了";
-  if (h < 11) return "早上好";
-  if (h < 14) return "中午好";
-  if (h < 18) return "下午好";
+  const hour = new Date().getHours();
+  if (hour < 6) return "夜深了";
+  if (hour < 11) return "早上好";
+  if (hour < 14) return "中午好";
+  if (hour < 18) return "下午好";
   return "晚上好";
 }
 
-/** 实时时钟（60s 刷新一次，够用可读） */
-function LiveClock() {
-  // 首屏必须"服务端渲染 null / 客户端首次渲染也 null"，否则 useState 惰性初始化在
-  // 两端取值不同（server null、client Date）会导致 React #418 hydration mismatch（S6 发布实测）。
-  const [now, setNow] = useState<Date | null>(null);
-  useEffect(() => {
-    // 用 rAF 让首次 setState 异步发生（同步 setState-in-effect 会触发级联渲染 lint 规则），
-    // 同时保证服务端与客户端首次渲染都是 null，避免 React #418 hydration mismatch。
-    const raf = requestAnimationFrame(() => setNow(new Date()));
-    const id = window.setInterval(() => setNow(new Date()), 60_000);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.clearInterval(id);
-    };
-  }, []);
-  if (!now) return null;
+function ScoreDonut({ value, label }: { value: number; label: string }) {
+  const safe = Math.max(0, Math.min(100, Math.round(value)));
+  const radius = 54;
+  const length = 2 * Math.PI * radius;
   return (
-    <span className="tabular-nums">
-      {now.toLocaleTimeString("zh-CN", { hour12: false }).slice(0, 5)}
-    </span>
-  );
-}
-
-/** 数字 count-up（尊重 prefers-reduced-motion） */
-function useCountUp(target: number, duration = 600): number {
-  const [value, setValue] = useState(0);
-  const fromRef = useRef(0);
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      const raf = requestAnimationFrame(() => {
-        setValue(target);
-        fromRef.current = target;
-      });
-      return () => cancelAnimationFrame(raf);
-    }
-    const from = fromRef.current;
-    const start = performance.now();
-    let raf = 0;
-    const step = (t: number) => {
-      const p = Math.min(1, (t - start) / duration);
-      const eased = 1 - Math.pow(1 - p, 3);
-      const v = Math.round(from + (target - from) * eased);
-      setValue(v);
-      fromRef.current = v;
-      if (p < 1) raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, [target, duration]);
-  return value;
-}
-
-function StatValue({ value, className }: { value: number | string; className?: string }) {
-  const s = String(value);
-  const m = /^(-?[\d.]+)(.*)$/.exec(s);
-  const target = m ? Number(m[1]) : NaN;
-  const animated = useCountUp(Number.isFinite(target) ? target : 0);
-  const text = Number.isFinite(target) ? animated + (m?.[2] ?? "") : s;
-  return <span className={cn("stat-pop font-bold tabular-nums tracking-tight", className)}>{text}</span>;
-}
-
-/**
- * 整体进度环（v13 U2：conic-gradient + mask，技法参考 uiverse.io/VashonG/jolly-yak-23, MIT）。
- * 只改 CSS 变量即可过渡，无 SVG 描边接缝。
- */
-function OverallRing({ percent }: { percent: number }) {
-  const p = Math.max(0, Math.min(100, percent));
-  return (
-    <div className="ring-halo relative shrink-0">
-      <ProgressRing
-        value={p}
-        size={112}
-        thickness={10}
-        from="#2f74c0"
-        to="#5b93d6"
-        label={`整体进度 ${Math.round(p)}%`}
-      >
-        <StatValue value={Math.round(p) + "%"} className="text-2xl" />
-        <span className="text-[11px] text-muted-foreground">整体进度</span>
-      </ProgressRing>
+    <div className="relative h-[136px] w-[136px] shrink-0">
+      <svg viewBox="0 0 136 136" className="h-full w-full -rotate-90" role="img" aria-label={`${label} ${safe}%`}>
+        <circle cx="68" cy="68" r={radius} fill="none" stroke="var(--color-border)" strokeWidth="7" />
+        <circle
+          cx="68"
+          cy="68"
+          r={radius}
+          fill="none"
+          stroke="var(--color-primary)"
+          strokeWidth="7"
+          strokeLinecap="round"
+          strokeDasharray={length}
+          strokeDashoffset={length * (1 - safe / 100)}
+          style={{ transition: "stroke-dashoffset .8s cubic-bezier(.22,1,.36,1)" }}
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className="ws-number text-[2.15rem] leading-none">{safe}%</span>
+        <span className="mt-1 font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground">{label}</span>
+      </div>
     </div>
   );
 }
 
-/** 小节标题（BoardUI 层级：图标块 + title-3） */
-function SectionTitle({
-  icon: Icon,
+function SectionHead({
+  index,
   title,
-  action,
+  aside,
 }: {
-  icon: typeof Target;
+  index: string;
   title: string;
-  action?: ReactNode;
+  aside?: ReactNode;
 }) {
   return (
-    <div className="mb-3 flex items-center justify-between gap-3">
-      <div className="flex min-w-0 items-center gap-2.5">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-xl border border-border-button-default bg-background-secondary-default text-foreground-icon-primary">
-          <Icon className="size-4" />
-        </span>
-        <h2 className="truncate text-title-3-semibold text-text-primary">{title}</h2>
+    <div className="mb-4 flex items-end justify-between gap-4 border-b border-border pb-3">
+      <div className="flex items-baseline gap-3">
+        <span className="ws-index text-[11px]">{index}</span>
+        <h2 className="ws-display text-[1.45rem] leading-none tracking-[-0.015em]">{title}</h2>
       </div>
-      {action}
+      {aside ? <div className="shrink-0">{aside}</div> : null}
     </div>
   );
 }
 
-/** 状态区信息卡：统一 rounded-3xl 表面、图标块与头部动作。 */
-function InfoCard({
-  icon: Icon,
-  title,
-  action,
+function Metric({
+  label,
+  value,
+  suffix,
+  note,
+  tone,
   children,
-  className,
 }: {
-  icon: typeof Target;
-  title: string;
-  action?: ReactNode;
-  children: ReactNode;
-  className?: string;
+  label: string;
+  value: string;
+  suffix?: string;
+  note: string;
+  tone?: "up" | "down" | "flat";
+  children?: ReactNode;
 }) {
   return (
-    <div
-      className={cn(
-        "flex h-full flex-col gap-4 rounded-3xl border border-border-button-default bg-background-secondary-default p-5",
-        className,
-      )}
-    >
-      <div className="flex items-center gap-2.5">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-background-tertiary-default text-foreground-icon-primary">
-          <Icon className="size-4" />
-        </span>
-        <h3 className="text-headline-medium text-text-primary">{title}</h3>
-        {action ? <div className="ms-auto shrink-0">{action}</div> : null}
+    <div className="ws-metric">
+      <p className="ws-eyebrow">{label}</p>
+      <div className="mt-3 flex items-baseline gap-1.5">
+        <span className="ws-number text-[2.2rem] leading-none">{value}</span>
+        {suffix ? <span className="text-sm text-muted-foreground">{suffix}</span> : null}
       </div>
-      {children}
+      <div className="mt-2 flex items-center gap-2">
+        <span
+          className={cn(
+            "font-mono text-[10px] uppercase tracking-[0.08em]",
+            tone === "up" ? "text-success" : tone === "down" ? "text-danger" : "text-muted-foreground"
+          )}
+        >
+          {note}
+        </span>
+        {children}
+      </div>
     </div>
   );
 }
@@ -203,54 +136,70 @@ function InfoCard({
 export interface DashboardViewProps {
   initialSummary: DashboardSummary;
   initialReadiness: CareerReadiness;
-  initialWellbeing: WellbeingToday;
+  initialInsights: GrowthInsight | null;
 }
 
-export function DashboardView({ initialSummary, initialReadiness, initialWellbeing }: DashboardViewProps) {
-  // S6-2：首屏数据由 Server Component 直调 lib 传入；客户端只在交互后 router.refresh() 拉最新 RSC
+export function DashboardView({ initialSummary, initialReadiness, initialInsights }: DashboardViewProps) {
   const router = useRouter();
   const [data, setData] = useState<DashboardSummary>(initialSummary);
-  const [readiness, setReadiness] = useState<CareerReadiness>(initialReadiness);
-  const [wellbeing, setWellbeing] = useState<WellbeingToday>(initialWellbeing);
+  const [insights, setInsights] = useState<GrowthInsight | null>(initialInsights);
   const [mounted, setMounted] = useState(false);
-  const [celebration, setCelebration] = useState<"sparkle" | "confetti" | null>(null);
   const [quickTitle, setQuickTitle] = useState("");
   const [quickAdding, setQuickAdding] = useState(false);
-  const [reviewNote, setReviewNote] = useState("");
-  const [reviewSaving, setReviewSaving] = useState(false);
-  const [sportSheetOpen, setSportSheetOpen] = useState(false);
-  const domain = useDomainStore((s) => s.current);
-  const pushToast = useToastStore((s) => s.push);
+  const [celebrating, setCelebrating] = useState<"sparkle" | "confetti" | null>(null);
+  const domain = useDomainStore((state) => state.current);
+  const pushToast = useToastStore((state) => state.push);
 
-  // 服务端重新取数：router.refresh() 触发 RSC 重渲染，props 更新后同步进本地 state
   const refresh = useCallback(() => router.refresh(), [router]);
 
-  // 客户端挂载后重算时间相关问候/日期（避免 SSR 静态快照与水合时间不一致）
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => setMounted(true), []);
-
-  // props 更新（router.refresh 之后）→ 同步到本地 state
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => setData(initialSummary), [initialSummary]);
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => setReadiness(initialReadiness), [initialReadiness]);
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => setWellbeing(initialWellbeing), [initialWellbeing]);
+  useEffect(() => setInsights(initialInsights), [initialInsights]);
+
+  const tasks = data.todayTasks ?? [];
+  const todayDone = tasks.filter((task) => task.done).length;
+  const currentTask = tasks.filter((task) => !task.done).sort((a, b) => a.sortOrder - b.sortOrder)[0] ?? null;
+  const readiness = insights?.readiness ?? initialReadiness;
+  const focus = insights?.focus;
+  const exam = insights?.learning.exam408;
+  const plan = insights?.career.plan ?? null;
+  const topJob = insights?.career.topJobs[0] ?? null;
+  const rankedGaps = rankGapSkills(plan, 4);
+  const completion = focus ? taskCompletionPercent(focus) : null;
+  const weekMinutes = Math.max(0, Number(focus?.weekMinutes ?? data.totalFocusMinutes ?? 0));
+  const weekValue = weekMinutes >= 60 ? (weekMinutes / 60).toFixed(1) : String(Math.round(weekMinutes));
+  const weekUnit = weekMinutes >= 60 ? "小时" : "分钟";
+  const delta = focus?.deltaPercent;
+  const focusStreak = insights ? computeFocusStreak(insights.pulse) : 0;
+  const radarPoints = readiness.dimensions.map((dimension) => ({
+    key: dimension.key,
+    label: dimension.label,
+    value: dimension.score,
+    detail: dimension.detail,
+  }));
 
   const checkin = async () => {
-    await fetch("/api/checkin", { method: "POST", body: JSON.stringify({}) });
+    await fetch("/api/checkin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) });
+    pushToast("今日已打卡", "success");
+    setCelebrating("sparkle");
     refresh();
   };
 
-  const toggleDone = async (id: number, done: boolean) => {
-    await fetch("/api/tasks", { method: "PATCH", body: JSON.stringify({ id, done }) });
-    const base = data?.todayTasks ?? [];
-    const next = base.map((t) => (t.id === id ? { ...t, done } : t));
-    setData((prev) => (prev ? { ...prev, todayTasks: next } : prev));
+  const toggleTask = async (id: number, done: boolean) => {
+    await fetch("/api/tasks", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, done }),
+    });
+    const next = tasks.map((task) => (task.id === id ? { ...task, done } : task));
+    setData((prev) => ({ ...prev, todayTasks: next }) as DashboardSummary);
     if (done) {
-      const allDone = next.every((t) => t.done);
-      pushToast(allDone ? "今日任务全部完成！" : "任务完成，继续保持", "success");
-      setCelebration(allDone ? "confetti" : "sparkle");
+      const allDone = next.length > 0 && next.every((task) => task.done);
+      pushToast(allDone ? "今日任务全部完成" : "任务完成，继续保持", "success");
+      setCelebrating(allDone ? "confetti" : "sparkle");
     }
     refresh();
   };
@@ -260,7 +209,7 @@ export function DashboardView({ initialSummary, initialReadiness, initialWellbei
     if (!title || quickAdding) return;
     setQuickAdding(true);
     try {
-      const r = await fetch("/api/tasks", {
+      const response = await fetch("/api/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -271,525 +220,463 @@ export function DashboardView({ initialSummary, initialReadiness, initialWellbei
           career: domain?.careerKey ?? "ict",
         }),
       });
-      if (r.ok) {
-        setQuickTitle("");
-        pushToast(`已添加「${title}」`, "success");
-        setCelebration("sparkle");
-        refresh();
-      }
+      if (!response.ok) throw new Error("添加失败");
+      setQuickTitle("");
+      pushToast(`已添加「${title}」`, "success");
+      refresh();
     } catch {
-      // 保留输入，交给用户重试
+      pushToast("任务没有加上，请稍后再试", "error");
     } finally {
       setQuickAdding(false);
     }
   };
 
-  const saveReview = async () => {
-    const note = reviewNote.trim();
-    if (!note || reviewSaving) return;
-    setReviewSaving(true);
-    try {
-      const r = await fetch("/api/checkin", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ note }),
-      });
-      if (r.ok) {
-        setReviewNote("");
-        pushToast("今日复盘已记录", "success");
-        setCelebration("sparkle");
-        refresh();
-      }
-    } catch {
-      // 保留输入，交给用户重试
-    } finally {
-      setReviewSaving(false);
-    }
-  };
-
   const today = mounted ? todayISOInZone() : "";
-  const greet = mounted ? greeting() : "";
-
-  const tasks = data?.todayTasks ?? [];
-  const todayCount = tasks.length;
-  const todayDone = tasks.filter((t) => t.done).length;
-  const undone = [...tasks].filter((t) => !t.done).sort((a, b) => a.sortOrder - b.sortOrder);
-  const currentTask = undone[0] ?? null;
-  const upcoming = undone.slice(1, 5);
-
-  const focusMinutes = data?.totalFocusMinutes ?? 0;
-  const focusValue = focusMinutes >= 60 ? `${(focusMinutes / 60).toFixed(1)} 小时` : `${focusMinutes} 分`;
-  const todayPercent = todayCount > 0 ? Math.round((todayDone / todayCount) * 100) : 0;
-
-  const statCards: Stat[] = [
-    {
-      icon: RiRocketLine,
-      label: "职业准备度",
-      value: `${readiness?.overall ?? 0}%`,
-      delta: `匹配 ${readiness?.matchedJobs ?? 0} 岗`,
-      deltaColor: "neutral",
-      href: "/career",
-    },
-    {
-      icon: RiListCheck2,
-      label: "今日任务",
-      value: `${todayDone}/${todayCount}`,
-      delta: todayCount > 0 ? `完成 ${todayPercent}%` : "待安排",
-      deltaColor: todayCount > 0 && todayDone === todayCount ? "lime" : "neutral",
-      href: "/tasks",
-    },
-    {
-      icon: RiTimeLine,
-      label: "本周专注",
-      value: focusValue,
-      delta: `任务 ${data?.weekTaskDone ?? 0}/${data?.weekTaskCount ?? 0}`,
-      deltaColor: "neutral",
-      href: "/tasks#focus",
-    },
-    {
-      icon: RiFireLine,
-      label: "连续打卡",
-      value: `${data?.streak ?? 0} 天`,
-      delta: data?.streak ? "保持中" : "今日打卡",
-      deltaColor: data?.streak ? "lime" : "neutral",
-      href: "/logs",
-    },
-  ];
-
-  const weekPercent =
-    data && data.weekTaskCount > 0 ? Math.round((data.weekTaskDone / data.weekTaskCount) * 100) : 0;
-  const hydrationPercent = wellbeing?.hydration.targetMl
-    ? Math.min(100, Math.round((wellbeing.hydration.totalMl / wellbeing.hydration.targetMl) * 100))
-    : 0;
-  const exercisePercent = wellbeing?.exercise.targetMinutes
-    ? Math.min(100, Math.round((wellbeing.exercise.totalMinutes / wellbeing.exercise.targetMinutes) * 100))
-    : 0;
-
-  const phases = data?.phases ?? [];
-  const phaseDone = phases.reduce((sum, phase) => sum + phase.done, 0);
-  const phaseTotal = phases.reduce((sum, phase) => sum + phase.total, 0);
-  const phaseRate = phaseTotal > 0 ? Math.round((phaseDone / phaseTotal) * 100) : 0;
-  const phasePoints = phases
-    .filter((phase) => phase.total > 0)
-    .slice(0, 8)
-    .map((phase) => ({
-      label: phase.title.length > 8 ? `${phase.title.slice(0, 8)}…` : phase.title,
-      current: phase.done,
-      previous: phase.total,
-    }));
-  const readinessPoints = (readiness?.dimensions ?? []).map((dimension) => ({
-    label: dimension.label,
-    current: dimension.score,
-    previous: 100,
-  }));
-
-  const wellbeingChips = [
-    { label: "精力", value: wellbeing?.energy ? `${wellbeing.energy.level}/5` : "待记录", icon: Zap, accent: "text-warning" },
-    { label: "饮水", value: wellbeing ? `${wellbeing.hydration.totalMl}ml` : "—", icon: Droplets, accent: "text-accent" },
-    { label: "运动", value: wellbeing ? `${wellbeing.exercise.totalMinutes} 分` : "—", icon: Activity, accent: "text-success" },
-  ];
+  const dateLabel = mounted ? formatDateCN(today) : "今天";
 
   return (
-    <div className="page-enter relative">
-      {/* 流动呼吸光效层（与移动端流光呼应；减弱动态时静止） */}
-      <div className="lwb-page-aurora" aria-hidden>
-        <span className="lwb-page-orb lwb-page-orb-a" />
-        <span className="lwb-page-orb lwb-page-orb-b" />
-        <span className="lwb-page-orb lwb-page-orb-c" />
-      </div>
-      <div className="lwb-stagger relative z-[1] flex flex-col gap-5">
-        {/* 问候条 + 整体进度（保留玻璃主卡，标题层级收敛到 BoardUI 复合字号） */}
-        <section
-          className={`lwb-sheen paper-card glow-border relative overflow-hidden ${
-            mounted
-              ? new Date().getHours() < 11
-                ? "glow-morning"
-                : new Date().getHours() < 17
-                  ? "glow-noon"
-                  : "glow-evening"
-              : "glow-noon"
-          }`}
-        >
-          <div className="ambient-glow" aria-hidden="true" />
-          <div className="flex flex-col gap-5 p-5 sm:p-6 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(220px,260px)_minmax(160px,200px)] lg:items-center lg:gap-6 lg:p-6">
-            <div className="min-w-0">
-              <p className="flex items-center gap-2 text-caption-1-medium text-muted-foreground">
-                {mounted ? formatDateCN(today) : "今日"}
-                <span className="text-text-tertiary">·</span>
-                <LiveClock />
-              </p>
-              <h1 className="mt-1 text-title-1-semibold tracking-tight text-text-primary sm:text-display-4-medium">
-                {mounted ? "" + greet + "，" + (data?.careerName ?? "ICT 学习规划") : "你好，" + (data?.careerName ?? "ICT 学习规划")}
-              </h1>
-              <p className="mt-1.5 text-body-medium text-muted-foreground">把最重要的一件事做完，就赢了一半。</p>
+    <div className="ws-page page-enter">
+      <section className="ws-masthead">
+        <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-end">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <span className="ws-eyebrow">GROWTH COCKPIT</span>
+              <span className="h-px w-8 bg-border" aria-hidden />
+              <span className="ws-eyebrow text-muted-foreground">{dateLabel}</span>
               {domain ? (
                 <Link
                   href="/roadmap"
-                  className="mt-2.5 inline-flex items-center gap-2 rounded-xl border border-border bg-muted/60 px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-muted"
+                  className="group inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
                 >
-                  <span
-                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg"
-                    style={{ backgroundColor: domain.color + "26", color: domain.color }}
-                  >
-                    <DomainIcon icon={domain.icon} className="size-3.5" />
-                  </span>
-                  <span className="max-w-44 truncate">{domain.name}</span>
-                  {domain.kindLabel ? <span className="text-muted-foreground">· {domain.kindLabel}</span> : null}
-                  <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" />
+                  {domain.name}
+                  <ArrowUpRight className="size-3 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
                 </Link>
               ) : null}
             </div>
-            <QuoteWidget variant="inline" className="min-w-0" />
-            <div className="flex items-center justify-center">
-              <OverallRing percent={data?.overallPercent ?? 0} />
-            </div>
-          </div>
-        </section>
-
-        {/* 今日焦点：当前任务 + 快捷开始（两栏，避免整条横屏组件） */}
-        <div className="grid gap-4 lg:grid-cols-12">
-          <section className="flex min-w-0 flex-col lg:col-span-7">
-            <SectionTitle
-              icon={Target}
-              title="当前任务"
-              action={
-                <Button asChild variant="ghost" size="sm">
-                  <Link href="/tasks">
-                    今日任务 <ArrowRight className="size-4" />
-                  </Link>
-                </Button>
-              }
-            />
-            <Card className="flex-1 overflow-hidden">
-              <CardContent className="flex h-full flex-col gap-4 p-6">
-                {currentTask ? (
-                  <>
-                    <div className="flex items-center justify-between">
-                      <span className="flex items-center gap-2 text-xs font-medium text-primary">
-                        <span className="relative flex h-2 w-2">
-                          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-75" />
-                          <span className="relative inline-flex h-2 w-2 rounded-full bg-primary" />
-                        </span>
-                        今日焦点 · 正在进行的任务
-                      </span>
-                      <Badge variant="muted">今日 {todayDone}/{todayCount}</Badge>
-                    </div>
-                    <div className="flex flex-col gap-2.5">
-                      <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">{currentTask.title}</h2>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge variant="default">{taskTypeLabels[currentTask.taskType] ?? currentTask.taskType}</Badge>
-                        {currentTask.phaseId ? <Badge variant="muted">路线图阶段</Badge> : null}
-                        {currentTask.focusMinutes > 0 ? (
-                          <Badge variant="accent">已专注 {currentTask.focusMinutes} 分</Badge>
-                        ) : null}
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <Button asChild size="lg" className="press-scale">
-                        <Link href="/tasks#focus">
-                          <Play className="size-4" /> 开始专注
-                        </Link>
-                      </Button>
-                      <Button asChild variant="secondary" size="lg" className="press-scale">
-                        <Link href="/tasks">
-                          去今日任务 <ArrowRight className="size-4" />
-                        </Link>
-                      </Button>
-                    </div>
-                  </>
-                ) : (
-                  <div className="flex flex-col items-start gap-3 py-2">
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="size-6 text-success" />
-                      <p className="text-lg font-semibold text-success">
-                        {todayCount === 0 ? "今天还没安排任务" : "今日任务已全部完成"}
-                      </p>
-                    </div>
-                    <p className="text-sm text-muted-foreground">
-                      {todayCount === 0 ? "先规划一个今日要完成的小目标，或者去路线图推进下一阶段。" : "可以去复盘，或提前看明天的安排。"}
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      <Button asChild variant="secondary" className="press-scale">
-                        <Link href="/tasks">
-                          <Plus className="size-4" /> {todayCount === 0 ? "添加任务" : "看任务"}
-                        </Link>
-                      </Button>
-                      <Button asChild variant="secondary" className="press-scale">
-                        <Link href="/roadmap">
-                          去路线图 <ArrowRight className="size-4" />
-                        </Link>
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </section>
-
-          <section aria-label="快捷开始" className="flex min-w-0 flex-col lg:col-span-5">
-            <div className="grid flex-1 gap-3 sm:grid-cols-2 lg:grid-cols-1">
-              <Link href="/tasks?autofocus=study&minutes=25" className="group block h-full">
-                <Card className="hover-glow-primary paper-hover press-scale h-full">
-                  <CardContent className="flex h-full items-center gap-3 p-5">
-                    <span className="icon-chip h-10 w-10 shrink-0">
-                      <BookOpen className="size-5 text-primary" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-title-3-semibold">一键学习</p>
-                      <p className="mt-0.5 text-caption-1-medium text-muted-foreground">25 分钟专注 · 立即开始</p>
-                    </div>
-                    <ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
-                  </CardContent>
-                </Card>
-              </Link>
-              <button type="button" onClick={() => setSportSheetOpen(true)} className="group block h-full text-left">
-                <Card className="hover-glow-accent paper-hover press-scale h-full">
-                  <CardContent className="flex h-full items-center gap-3 p-5">
-                    <span className="icon-chip h-10 w-10 shrink-0">
-                      <Dumbbell className="size-5 text-accent" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-title-3-semibold">开始运动</p>
-                      <p className="mt-0.5 text-caption-1-medium text-muted-foreground">篮球 · 羽毛球 · 跑步 · 深蹲… 30+ 项目任选</p>
-                    </div>
-                    <ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
-                  </CardContent>
-                </Card>
+            <h1 className="ws-display mt-5 max-w-[18ch] text-[2.6rem] leading-[1.04] tracking-[-0.03em] sm:text-[3.4rem] xl:text-[3.9rem]">
+              {insights?.diagnosis.headline ?? (mounted ? `${greeting()}，把成长读成一张图。` : "把成长读成一张图。")}
+            </h1>
+            <p className="mt-4 max-w-[62ch] text-[0.95rem] leading-7 text-muted-foreground">
+              {insights?.diagnosis.detail ??
+                "这里汇总你的学习投入、复习负荷、技能画像与岗位差距。先看数据，再决定今天最重要的一件事。"}
+            </p>
+            <div className="mt-5 flex flex-wrap items-center gap-2.5">
+              <Button asChild size="sm">
+                <Link href="/insights/learning">
+                  <BookOpen className="size-4" /> 学习洞察
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="sm">
+                <Link href="/career">
+                  <Target className="size-4" /> 岗位诊断
+                </Link>
+              </Button>
+              <button
+                type="button"
+                onClick={checkin}
+                className="press-scale inline-flex h-8 items-center gap-1.5 rounded-xl border border-border px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <CalendarCheck className="size-3.5" /> 今日打卡
               </button>
             </div>
-          </section>
+          </div>
+
+          <div className="flex items-center gap-5 xl:justify-end">
+            <div className="hidden text-right sm:block">
+              <p className="ws-eyebrow">TARGET ROLE</p>
+              <p className="mt-2 max-w-[12rem] truncate text-sm font-semibold">{insights?.career.targetRole ?? readiness.targetRole}</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {insights?.career.matchedJobs ?? readiness.matchedJobs} 个在招岗位可匹配
+              </p>
+            </div>
+            <ScoreDonut value={readiness.overall} label="READINESS" />
+          </div>
         </div>
 
-        {/* 当前状态：KPI 行 + 目标 / 健康 / 复盘 三卡（KPI 与图表分组更紧凑） */}
-        <section>
-          <SectionTitle
-            icon={Activity}
-            title="当前状态"
-            action={
-              <div className="flex items-center gap-1.5">
-                <Button onClick={checkin} variant="ghost" size="sm" className="cta-breathe press-scale">
-                  <Flame className="size-4 text-accent-strong" /> 今日打卡
+        <div className="ws-metric-row mt-8">
+          <Metric
+            label="本周学习投入"
+            value={weekValue}
+            suffix={weekUnit}
+            note={
+              delta === null || delta === undefined
+                ? "暂无上周对比"
+                : `${delta >= 0 ? "+" : ""}${delta}% vs 上周`
+            }
+            tone={delta === null || delta === undefined ? "flat" : delta >= 0 ? "up" : "down"}
+          />
+          <Metric
+            label="本周任务"
+            value={`${focus?.weekTasksDone ?? todayDone}/${focus?.weekTasksTotal ?? tasks.length}`}
+            suffix="项"
+            note={completion === null ? "本周还没有任务" : `完成率 ${completion}%`}
+            tone={completion !== null && completion >= 60 ? "up" : "flat"}
+          />
+          <Metric
+            label="连续学习"
+            value={String(focusStreak)}
+            suffix="天"
+            note={focusStreak > 0 ? "连续有专注记录" : "今天开始第一天"}
+            tone={focusStreak > 0 ? "up" : "flat"}
+          />
+          <Metric
+            label="职业准备度"
+            value={String(readiness.overall)}
+            suffix="%"
+            note={`${readiness.dimensions.length} 个维度`}
+            tone="flat"
+          />
+        </div>
+      </section>
+
+      <section className="grid gap-5 xl:grid-cols-12">
+        <div className="ws-panel xl:col-span-7">
+          <div className="p-6 sm:p-7">
+            <SectionHead
+              index="01"
+              title="今日焦点"
+              aside={
+                <Link href="/tasks" className="group inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
+                  今日任务 <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+                </Link>
+              }
+            />
+            {currentTask ? (
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="relative flex h-2 w-2">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-60" />
+                    <span className="relative inline-flex h-2 w-2 rounded-full bg-accent" />
+                  </span>
+                  <span className="ws-eyebrow text-accent-strong">正在推进</span>
+                  <Badge variant="muted" className="ms-auto">
+                    {taskTypeLabels[currentTask.taskType] ?? "学习"}
+                  </Badge>
+                </div>
+                <h3 className="ws-display mt-4 text-[1.9rem] leading-[1.15] tracking-[-0.02em] sm:text-[2.25rem]">
+                  {formatTaskTitle(currentTask.title)}
+                </h3>
+                <p className="mt-3 text-sm text-muted-foreground">
+                  今日已完成 {todayDone}/{tasks.length} 项。先拿下这一项，再决定下一项。
+                </p>
+                <div className="mt-6 flex flex-wrap items-center gap-2.5">
+                  <Button asChild size="default">
+                    <Link href="/tasks?focus=1">
+                      <Play className="size-4" /> 开始 25 分钟专注
+                    </Link>
+                  </Button>
+                  <Button type="button" variant="outline" size="default" onClick={() => void toggleTask(currentTask.id, true)}>
+                    <Check className="size-4" /> 标记完成
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="py-6">
+                <p className="ws-display text-[1.6rem] leading-tight">
+                  {tasks.length > 0 ? "今天的任务已经清空。" : "今天还没有安排任务。"}
+                </p>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  {tasks.length > 0 ? "把时间留给复习或岗位缺口，别让节奏断掉。" : "从一个 25 分钟能完成的小目标开始。"}
+                </p>
+                <Button asChild variant="secondary" size="sm" className="mt-5">
+                  <Link href="/career">
+                    从岗位缺口生成任务 <ArrowRight className="size-4" />
+                  </Link>
                 </Button>
               </div>
-            }
-          />
-          <StatCards stats={statCards} columns={4} />
+            )}
 
-          <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            <InfoCard icon={Target} title="本周目标">
-              <div className="flex flex-col gap-3">
-                <ProgressBar
-                  label="本周任务"
-                  value={weekPercent}
-                  size="sm"
-                  description={(data?.weekTaskDone ?? 0) + "/" + (data?.weekTaskCount ?? 0) + " 项已完成"}
-                />
-                <ProgressBar
-                  label="饮水目标"
-                  value={hydrationPercent}
-                  size="sm"
-                  description={(wellbeing?.hydration.totalMl ?? 0) + " / " + (wellbeing?.hydration.targetMl ?? 0) + " ml"}
-                />
-                <ProgressBar
-                  label="运动目标"
-                  value={exercisePercent}
-                  size="sm"
-                  description={(wellbeing?.exercise.totalMinutes ?? 0) + " / " + (wellbeing?.exercise.targetMinutes ?? 0) + " 分"}
-                />
+            <form
+              className="mt-6 flex items-center gap-2 border-t border-border pt-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void addQuickTask();
+              }}
+            >
+              <Plus className="size-4 shrink-0 text-muted-foreground" />
+              <Input
+                value={quickTitle}
+                onChange={(event) => setQuickTitle(event.target.value)}
+                placeholder="快速添加一个今日任务，回车创建"
+                aria-label="快速添加今日任务"
+                className="h-9 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
+              />
+              <Button type="submit" size="sm" variant="ghost" disabled={!quickTitle.trim() || quickAdding}>
+                {quickAdding ? "添加中…" : "添加"}
+              </Button>
+            </form>
+          </div>
+        </div>
+
+        <div className="ws-panel xl:col-span-5">
+          <div className="p-6 sm:p-7">
+            <SectionHead index="02" title="今天先做这三件事" />
+            <ol className="divide-y divide-border">
+              {(insights?.nextActions ?? []).slice(0, 3).map((action, index) => (
+                <li key={action.key} className="py-4 first:pt-1 last:pb-1">
+                  <Link href={action.href} className="group grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3">
+                    <span className="ws-index pt-0.5 text-[10px]">{String(index + 1).padStart(2, "0")}</span>
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold leading-snug text-foreground">{action.title}</span>
+                      <span className="mt-1 block text-xs leading-5 text-muted-foreground">{action.detail}</span>
+                    </span>
+                    <ArrowUpRight className="mt-0.5 size-4 text-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+                  </Link>
+                </li>
+              ))}
+              {!insights?.nextActions.length ? (
+                <li className="py-8 text-sm text-muted-foreground">暂时没有需要立刻处理的事项。</li>
+              ) : null}
+            </ol>
+          </div>
+        </div>
+      </section>
+
+      <section className="grid gap-5 xl:grid-cols-12">
+        <div className="ws-panel xl:col-span-7">
+          <div className="p-6 sm:p-7">
+            <SectionHead
+              index="03"
+              title="学习节奏"
+              aside={<span className="ws-eyebrow">LAST 28 DAYS</span>}
+            />
+            <PulseBars days={insights?.pulse ?? []} height={132} />
+            <div className="mt-6 grid grid-cols-3 divide-x divide-border border-y border-border">
+              <div className="py-4 pe-4">
+                <p className="ws-eyebrow">活跃天数</p>
+                <p className="ws-number mt-2 text-[1.55rem] leading-none">
+                  {focus?.activeDays ?? 0}
+                  <span className="ms-1 text-xs text-muted-foreground">/ 7</span>
+                </p>
               </div>
-            </InfoCard>
+              <div className="px-4 py-4">
+                <p className="ws-eyebrow">到期复习</p>
+                <p className="ws-number mt-2 text-[1.55rem] leading-none">{insights?.learning.dueReviews ?? 0}</p>
+              </div>
+              <div className="ps-4 py-4">
+                <p className="ws-eyebrow">408 正确率</p>
+                <p className="ws-number mt-2 text-[1.55rem] leading-none">
+                  {exam?.accuracy === null || exam?.accuracy === undefined ? "—" : `${exam.accuracy}%`}
+                </p>
+              </div>
+            </div>
+            <div className="mt-5 flex flex-wrap items-center gap-2">
+              {(insights?.learning.weakTopics ?? []).slice(0, 3).map((topic) => (
+                <span key={`${topic.title}-${topic.dueCount}`} className="ws-chip">
+                  {topic.title}
+                  {topic.dueCount > 0 ? <b className="ms-1 font-semibold text-accent-strong">{topic.dueCount}</b> : null}
+                </span>
+              ))}
+              {exam ? (
+                <span className="ws-chip">
+                  408 到期 <b className="ms-1 font-semibold text-accent-strong">{exam.dueCount}</b>
+                  {exam.newCount > 0 ? <span className="ms-1 text-muted-foreground">· 新卡 {exam.newCount}</span> : null}
+                </span>
+              ) : null}
+              {(insights?.learning.weakTopics.length ?? 0) === 0 && !exam ? (
+                <span className="text-xs text-muted-foreground">复习与 408 还没有形成可分析的数据。</span>
+              ) : null}
+            </div>
+          </div>
+        </div>
 
-            <Link href="/wellbeing" className="group block h-full">
-              <InfoCard
-                icon={Activity}
-                title="健康快照"
-                action={<ArrowRight className="size-4 text-foreground-icon-tertiary" />}
-              >
-                <div className="flex flex-col gap-3">
-                  {wellbeingChips.map((c) => (
-                    <div key={c.label} className="flex items-center gap-3">
-                      <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-background-tertiary-default">
-                        <c.icon className={cn("size-4", c.accent)} />
+        <div className="ws-panel xl:col-span-5">
+          <div className="p-6 sm:p-7">
+            <SectionHead
+              index="04"
+              title="能力地形"
+              aside={
+                <Link href="/career/radar" className="ws-eyebrow hover:text-foreground">
+                  就业雷达
+                </Link>
+              }
+            />
+            {radarPoints.length >= 3 ? (
+              <div className="flex flex-col items-center">
+                <CapabilityRadar points={radarPoints} />
+                <div className="mt-2 w-full divide-y divide-border border-t border-border">
+                  {readiness.dimensions.map((dimension) => (
+                    <div key={dimension.key} className="flex items-center gap-3 py-2.5">
+                      <span className="w-10 shrink-0 text-xs text-muted-foreground">{dimension.label}</span>
+                      <span className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
+                        <span className="block h-full rounded-full bg-primary/75" style={{ width: `${Math.max(2, dimension.score)}%` }} />
                       </span>
-                      <div className="min-w-0">
-                        <p className="truncate text-body-semibold tabular-nums text-text-primary">{c.value}</p>
-                        <p className="text-caption-1-medium text-muted-foreground">{c.label}</p>
-                      </div>
+                      <span className="w-9 shrink-0 text-right font-mono text-[11px] tabular-nums text-muted-foreground">
+                        {dimension.score}%
+                      </span>
                     </div>
                   ))}
                 </div>
-                {wellbeing && wellbeing.exercise.logs.length > 0 ? (
-                  <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-separator-border pt-3">
-                    <span className="text-caption-1-medium text-muted-foreground">今日运动</span>
-                    {wellbeing.exercise.logs.slice(-6).map((log) => (
-                      <span
-                        key={log.id}
-                        className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2.5 py-1 text-xs font-medium text-success"
-                      >
-                        {log.typeLabel ?? "运动"} · {Math.max(1, Math.round(log.durationSeconds / 60))}分
-                      </span>
-                    ))}
-                  </div>
-                ) : null}
-              </InfoCard>
-            </Link>
-
-            <InfoCard icon={Pencil} title="一句话复盘" className="md:col-span-2 xl:col-span-1">
-              <form
-                className="flex flex-col gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void saveReview();
-                }}
-              >
-                <Input
-                  value={reviewNote}
-                  onChange={(e) => setReviewNote(e.target.value)}
-                  placeholder="一句话复盘：今天最重要的收获 / 明天要改进的一点"
-                  className="h-9"
-                  aria-label="今日一句话复盘"
-                />
-                <div className="flex items-center justify-end gap-2">
-                  <Button type="submit" size="sm" disabled={!reviewNote.trim() || reviewSaving} className="press-scale">
-                    {reviewSaving ? "保存中…" : "记一句"}
-                  </Button>
-                </div>
-              </form>
-            </InfoCard>
-          </div>
-        </section>
-
-        {/* 数据概览：BoardUI 图表卡（真实数据映射，固定 320 高） */}
-        <section>
-          <SectionTitle icon={TrendingUp} title="数据概览" />
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <LazyOrdersChartCard
-              data={phasePoints}
-              title="路线图阶段"
-              currentLabel="已完成"
-              previousLabel="计划任务"
-              comparisonLabel="计划总数"
-              formatValue={(value) => Math.round(value) + " 项"}
-              formatAxis={(value) => "" + Math.round(value)}
-              deltaOverride={{
-                label: "完成率 " + phaseRate + "%",
-                color: phaseRate >= 60 ? "lime" : "neutral",
-              }}
-              emptyText="路线图还没有可统计的阶段任务"
-              className="h-[320px]"
-            />
-            <LazyRevenueChartCard
-              data={readinessPoints}
-              title="准备度四维"
-              currentLabel="当前得分"
-              previousLabel="满分线"
-              comparisonLabel="满分"
-              headlineMode="average"
-              formatValue={(value) => Math.round(value) + "%"}
-              formatAxis={(value) => Math.round(value) + "%"}
-              deltaOverride={{ label: "加权 " + (readiness?.overall ?? 0) + "%", color: "neutral" }}
-              emptyText="还没有职业准备度数据"
-              className="h-[320px]"
-            />
-          </div>
-        </section>
-
-        {/* 接下来 */}
-        <section>
-          <SectionTitle
-            icon={TrendingUp}
-            title="接下来"
-            action={
-              <div className="flex items-center gap-1.5">
-                <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
-                  <Link href="/tasks">
-                    全部 <ArrowRight className="size-4" />
-                  </Link>
-                </Button>
               </div>
+            ) : (
+              <p className="py-10 text-sm text-muted-foreground">完善技能、项目、简历与面试记录后，这里会生成四维能力雷达。</p>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <section className="ws-panel">
+        <div className="p-6 sm:p-7">
+          <SectionHead
+            index="05"
+            title="岗位差距"
+            aside={
+              <Link href="/career" className="group inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
+                完整诊断 <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+              </Link>
             }
           />
-          <form
-            className="mb-3 flex items-center gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void addQuickTask();
-            }}
-          >
-            <span className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent/10 text-accent-strong sm:flex">
-              <Plus className="size-4" />
-            </span>
-            <Input
-              value={quickTitle}
-              onChange={(e) => setQuickTitle(e.target.value)}
-              placeholder="快速添加一个今日任务，回车即创建"
-              className="h-9"
-              aria-label="快速添加今日任务"
-            />
-            <Button type="submit" size="sm" disabled={!quickTitle.trim() || quickAdding} className="press-scale">
-              {quickAdding ? "添加中…" : "添加"}
-            </Button>
-          </form>
-          {upcoming.length === 0 ? (
-            <Card>
-              <CardContent className="flex flex-col items-start gap-3 p-6">
-                <p className="text-sm text-muted-foreground">
-                  {undone.length === 0
-                    ? "今天没有更多待办任务了，去添加或规划一下吧。"
-                    : "只剩一个任务了，先专注搞定它！"}
+          {topJob ? (
+            <div className="grid gap-8 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.4fr)_minmax(220px,0.7fr)]">
+              <div>
+                <p className="ws-eyebrow">BEST MATCH</p>
+                <h3 className="ws-display mt-2 text-[1.75rem] leading-tight">{topJob.title}</h3>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {topJob.company} · {topJob.city}
                 </p>
-                <Button asChild variant="secondary" size="sm" className="press-scale">
-                  <Link href="/tasks">
-                    <Plus className="size-4" /> 添加任务
-                  </Link>
-                </Button>
-              </CardContent>
-            </Card>
-          ) : (
-            <div className="grid gap-2 sm:grid-cols-2">
-              {upcoming.map((t, i) => (
-                <div
-                  key={t.id}
-                  className="rise-in flex items-center gap-3 rounded-2xl border border-border-button-default bg-background-secondary-default px-4 py-3"
-                  style={{ animationDelay: i * 45 + "ms" }}
-                >
-                  <button
-                    onClick={() => toggleDone(t.id, true)}
-                    aria-label="标记完成"
-                    className="shrink-0 rounded-lg p-1 text-foreground-icon-tertiary transition-colors hover:text-success"
-                  >
-                    <Circle className="size-5" />
-                  </button>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-body-semibold text-text-primary">{t.title}</p>
-                    <Badge variant="muted" className="mt-1">
-                      {taskTypeLabels[t.taskType] ?? t.taskType}
-                    </Badge>
-                  </div>
-                  <Button asChild variant="ghost" size="sm" className="shrink-0">
-                    <Link href="/tasks#focus">
-                      <Play className="size-3.5" /> 专注
-                    </Link>
+                <div className="mt-5 flex items-end gap-2">
+                  <span className="ws-number text-[3.4rem] leading-none">{plan?.match ?? topJob.overall}%</span>
+                  <span className="pb-1 text-xs text-muted-foreground">岗位匹配</span>
+                </div>
+                <div className="mt-4 flex flex-wrap gap-1.5">
+                  {topJob.matchedSkills.length > 0 ? (
+                    topJob.matchedSkills.map((skill) => (
+                      <span key={skill} className="ws-chip ws-chip-success">
+                        <Check className="me-1 size-3" /> {skill}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="text-xs text-muted-foreground">该岗位还没有匹配到你的优势技能</span>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <p className="ws-eyebrow">GAP MODULES</p>
+                {rankedGaps.length > 0 ? (
+                  <ul className="mt-3 divide-y divide-border border-y border-border">
+                    {rankedGaps.map((gap) => (
+                      <li key={`${gap.skill}-${gap.topicId ?? "x"}`} className="flex items-center gap-3 py-3">
+                        <span className="flex size-5 shrink-0 items-center justify-center rounded-full border border-border font-mono text-[9px] text-muted-foreground">
+                          +
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-semibold">{formatSkillName(gap.skill)}</span>
+                          <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                            {gap.topicTitle ?? "待补充学习内容"} · {formatHours(gap.estimateHours)}
+                          </span>
+                        </span>
+                        {gap.phaseTitle ? <span className="hidden shrink-0 text-[10px] text-muted-foreground xl:block">{gap.phaseTitle}</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-4 text-sm text-muted-foreground">
+                    {plan ? "该岗位要求的核心技能已经在你的画像里。" : "完善技能画像后，这里会按路线图阶段拆出学习模块。"}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-col justify-between gap-4 border-t border-border pt-4 xl:border-s xl:border-t-0 xl:ps-6 xl:pt-0">
+                <div>
+                  <p className="ws-eyebrow">ESTIMATED</p>
+                  <p className="ws-display mt-2 text-[2rem] leading-none">{formatHours(plan?.totalHours ?? 0)}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{formatWeeks(plan?.estimatedWeeks ?? 0)} · 按每周 10h 估算</p>
+                </div>
+                <div className="flex flex-col gap-2">
+                  <EnrollGapsButton
+                    gaps={rankedGaps.map((gap) => ({
+                      skill: gap.skill,
+                      topicId: gap.topicId ?? null,
+                      hours: gap.estimateHours ?? 4,
+                    }))}
+                    label="把首要缺口加入今日计划"
+                    size="default"
+                  />
+                  <Button asChild variant="ghost" size="sm">
+                    <Link href="/career">查看分阶段学习路径</Link>
                   </Button>
                 </div>
-              ))}
+              </div>
+            </div>
+          ) : (
+            <div className="grid gap-4 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+              <div>
+                <p className="ws-display text-[1.5rem]">还没有目标岗位的匹配数据</p>
+                <p className="mt-1 text-sm text-muted-foreground">先补齐技能画像与求职目标，系统才能拆出岗位学习模块。</p>
+              </div>
+              <Button asChild variant="secondary" size="sm">
+                <Link href="/career/skills">完善技能画像</Link>
+              </Button>
             </div>
           )}
-        </section>
+        </div>
+      </section>
 
-        <ExerciseSheet
-          open={sportSheetOpen}
-          onClose={() => setSportSheetOpen(false)}
-          onLogged={() => refresh()}
+      <section className="grid gap-5 xl:grid-cols-2">
+        <div className="ws-panel">
+          <div className="p-6 sm:p-7">
+            <SectionHead
+              index="06"
+              title="你已经具备的优势"
+              aside={<Link href="/career/skills" className="ws-eyebrow hover:text-foreground">技能树</Link>}
+            />
+            {(insights?.skills.strengths.length ?? 0) > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {insights?.skills.strengths.map((skill) => (
+                  <span key={skill.id} className="ws-skill">
+                    <span className="font-semibold">{skill.displayName}</span>
+                    <span className="text-muted-foreground">Lv{skill.level} · {skill.categoryLabel}</span>
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="py-4 text-sm text-muted-foreground">
+                还没有 Lv3 以上的技能。先把已经在用的技术确认等级，优势会被自动识别。
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="ws-panel">
+          <div className="p-6 sm:p-7">
+            <SectionHead
+              index="07"
+              title="市场正在要什么"
+              aside={<span className="ws-eyebrow">{insights?.market.totalJobs ?? 0} JOBS</span>}
+            />
+            {(insights?.market.gaps.length ?? 0) > 0 ? (
+              <ul className="divide-y divide-border">
+                {insights?.market.gaps.slice(0, 4).map((gap, index) => (
+                  <li key={gap.skill} className="flex items-center gap-3 py-3">
+                    <span className="ws-index w-6 shrink-0 text-[10px]">{String(index + 1).padStart(2, "0")}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold">{gap.displayName}</span>
+                      <span className="text-xs text-muted-foreground">{gap.categoryLabel} · {gap.jobCount} 个岗位要求</span>
+                    </span>
+                    <Badge variant="muted">{formatHours(gap.estimateHours)}</Badge>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="py-4 text-sm text-muted-foreground">市场缺口数据还不够，先去就业雷达同步岗位。</p>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <footer className="flex flex-col gap-1 border-t border-border pt-4 text-[11px] text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+        <span>数据来自你的真实记录，生成于 {insights ? new Date(insights.generatedAt).toLocaleString("zh-CN", { hour12: false }) : "刚刚"}。</span>
+        <span className="font-mono uppercase tracking-[0.12em]">LOCAL-FIRST · WEB VIEW</span>
+      </footer>
+
+      {celebrating ? (
+        <Celebration
+          kind={celebrating}
+          message={celebrating === "confetti" ? "今日任务全部完成！" : "任务完成"}
+          onDone={() => setCelebrating(null)}
         />
-        {celebration ? (
-          <Celebration
-            kind={celebration}
-            message={celebration === "confetti" ? "今日任务全部完成！" : "任务完成"}
-            onDone={() => setCelebration(null)}
-          />
-        ) : null}
-      </div>
+      ) : null}
     </div>
   );
 }

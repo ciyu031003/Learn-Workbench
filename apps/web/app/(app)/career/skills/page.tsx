@@ -12,12 +12,9 @@ import { ScrollFade } from "@/components/ui/scroll-fade";
 import { cn } from "@/lib/utils";
 import { ChevronLeft, GraduationCap, Plus, RefreshCw, Sparkles, X } from "lucide-react";
 import { MarketGapsCard } from "@/components/skills/market-gaps-card";
+import { formatSkillName, skillCategoryLabel, skillLevelLabel } from "@/lib/skill-labels";
 
 const LEVEL_LABELS = ["未掌握", "了解", "入门", "熟练", "精通", "专家"];
-const CATEGORY_LABELS: Record<string, string> = {
-  backend: "后端", frontend: "前端", data: "数据", ops: "运维/云",
-  ai: "AI", network: "网络", security: "安全", cloud: "云计算", soft: "软技能", "": "其他",
-};
 
 export default function CareerSkillsPage() {
   const [skills, setSkills] = useState<UserSkillView[]>([]);
@@ -173,8 +170,8 @@ export default function CareerSkillsPage() {
                     className="group inline-flex items-center gap-1.5 rounded-full border border-border-button-default bg-background-primary-default px-3 py-1.5 text-caption-1-medium text-text-primary transition-colors hover:border-primary/50 hover:bg-primary/10"
                   >
                     <Plus className="size-3 text-primary" />
-                    {r.name}
-                    <span className="text-caption-2-medium text-muted-foreground">{CATEGORY_LABELS[r.category] ?? "其他"}</span>
+                    {formatSkillName(r.name)}
+                    <span className="text-caption-2-medium text-muted-foreground">{skillCategoryLabel(r.category)}</span>
                   </button>
                 ))}
               </div>
@@ -218,7 +215,7 @@ export default function CareerSkillsPage() {
                 {catalogFiltered
                   .filter((c) => !search || c.name.toLowerCase().includes(search.toLowerCase()) || c.aliases.some((a) => a.toLowerCase().includes(search.toLowerCase())))
                   .map((c) => (
-                    <option key={c.id} value={c.id}>{CATEGORY_LABELS[c.category] ?? "其他"} · {c.name}</option>
+                    <option key={c.id} value={c.id}>{skillCategoryLabel(c.category)} · {formatSkillName(c.name)}</option>
                   ))}
               </select>
             </div>
@@ -250,7 +247,7 @@ export default function CareerSkillsPage() {
           {Array.from(grouped.entries()).map(([cat, list]) => (
             <section key={cat} className="flex min-w-0 flex-col rounded-3xl border border-border-button-default bg-background-secondary-default">
               <div className="flex items-center gap-2 px-5 pb-2 pt-4">
-                <h2 className="text-headline-medium text-text-primary">{CATEGORY_LABELS[cat] ?? "其他"}</h2>
+                <h2 className="text-headline-medium text-text-primary">{skillCategoryLabel(cat)}</h2>
                 <Badge variant="muted">{list.length}</Badge>
               </div>
               <div className="px-5 pb-4">
@@ -258,13 +255,13 @@ export default function CareerSkillsPage() {
                   <div className="flex flex-col gap-2 pe-1">
                     {list.map((s) => (
                       <div key={s.id} className="flex items-center gap-3 rounded-xl border border-border-button-default bg-background-primary-default px-3 py-2.5">
-                        <span className="min-w-0 flex-1 truncate text-body-medium text-text-primary">{s.name}</span>
+                        <span className="min-w-0 flex-1 truncate text-body-medium text-text-primary">{formatSkillName(s.name)}</span>
                         <div className="flex shrink-0 items-center gap-1">
                           {LEVEL_LABELS.map((_, i) => (
                             <button
                               key={i}
                               type="button"
-                              aria-label={`设技能 ${s.name} 为 ${LEVEL_LABELS[i]}`}
+                              aria-label={`设技能 ${formatSkillName(s.name)} 为 ${LEVEL_LABELS[i]}`}
                               onClick={() => updateLevel(s.id, i)}
                               className={cn(
                                 "size-3 rounded-full transition-all",
@@ -273,11 +270,11 @@ export default function CareerSkillsPage() {
                             />
                           ))}
                         </div>
-                        <span className="w-12 shrink-0 text-right text-caption-1-medium text-muted-foreground">{LEVEL_LABELS[s.level]}</span>
+                        <span className="w-12 shrink-0 text-right text-caption-1-medium text-muted-foreground">{skillLevelLabel(s.level)}</span>
                         {s.source !== "manual" ? (
                           <Badge variant="muted" className="text-caption-2-medium">{s.source === "resume" ? "简历" : s.source}</Badge>
                         ) : null}
-                        <button type="button" onClick={() => removeSkill(s.id)} aria-label={`移除 ${s.name}`} className="shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-danger/15 hover:text-danger">
+                        <button type="button" onClick={() => removeSkill(s.id)} aria-label={`移除 ${formatSkillName(s.name)}`} className="shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-danger/15 hover:text-danger">
                           <X className="size-3.5" />
                         </button>
                       </div>

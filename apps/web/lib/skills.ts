@@ -1,5 +1,7 @@
+import { formatSkillName } from "@/lib/skill-labels";
 import { pgPool } from "@/lib/db";
 import { todayISOInZone } from "@learn-workbench/shared/domains";
+import { roleFitScore, scoreJobMatch } from "@/lib/role-fit";
 import type { JobLearningPlan, JobMatchResult, MarketGapItem, SkillGapItem, SkillRecommend, UserSkillView } from "@learn-workbench/shared";
 
 /* ================= 技能归一化 ================= */
@@ -103,7 +105,8 @@ export async function listUserSkills(userId: string): Promise<UserSkillView[]> {
     [userId]
   );
   return rows.map((r) => ({
-    id: r.id, name: r.name, category: r.category, level: r.level, source: r.source,
+    // pg 对 bigint 返回字符串；对外契约是 number，这里统一回转，避免前端 id 比较失效。
+    id: Number(r.id), name: r.name, category: r.category, level: r.level, source: r.source,
   }));
 }
 
@@ -145,7 +148,7 @@ export async function computeJobMatch(
       "SELECT skill_id, level FROM user_skills WHERE user_id = $1",
       [userId]
     );
-    rows.forEach((r) => userLevels.set(r.skill_id, r.level));
+    rows.forEach((r) => userLevels.set(Number(r.skill_id), r.level));
   }
 
   const totalWeight = jobSkills.reduce((a, s) => a + s.weight, 0);
@@ -153,30 +156,46 @@ export async function computeJobMatch(
   const matched: { skill: string; level: number; hit: boolean; partial: boolean }[] = [];
   const missing: { skill: string }[] = [];
   for (const s of jobSkills) {
-    const ul = userLevels.get(s.skill_id) ?? 0;
+    // pg 对 bigint 列返回字符串；userLevels 的 key 已统一为 number。
+    const ul = userLevels.get(Number(s.skill_id)) ?? 0;
     if (ul >= 2) { hitWeight += s.weight; matched.push({ skill: s.name, level: ul, hit: true, partial: false }); }
     else if (ul === 1) { hitWeight += s.weight * 0.5; matched.push({ skill: s.name, level: ul, hit: false, partial: true }); }
     else missing.push({ skill: s.name });
   }
   const skillScore = totalWeight > 0 ? hitWeight / totalWeight : 0;
 
-  // 学历 / 经验 / 城市（规则近似）
-  const eduOk = !opts.education || !jobSkills.length || true; // 学历信息在岗位字段里，这里用宽松规则
-  const expOk = true;
-  // 城市：优先显式 opts.city，否则用 Profile 信息源 user_settings.current_city（V3 Profile 收敛）
+  // 学历 / 经验：画像与岗位暂无可比字段，评分公式里按满分占位（见 role-fit.ts）。
+  // 城市 / 目标岗位：优先显式 opts.city，否则用 Profile 信息源 user_settings（V3 Profile 收敛）
   let city = opts.city;
-  if (!city && userId) {
-    const { rows: cityRows } = await pgPool.query<{ city: string | null }>(
-      `SELECT current_city AS city FROM user_settings WHERE user_id = $1 LIMIT 1`,
+  let targetRole: string | null = null;
+  if (userId) {
+    const { rows } = await pgPool.query<{ city: string | null; targetRole: string | null }>(
+      `SELECT current_city AS city, target_role AS "targetRole" FROM user_settings WHERE user_id = $1 LIMIT 1`,
       [userId]
     );
-    city = cityRows[0]?.city ?? undefined;
+    if (!city) city = rows[0]?.city ?? undefined;
+    targetRole = rows[0]?.targetRole ?? null;
   }
-  const cityOk = !city ? 0.5 : 1; // 未设期望城市按 0.5
 
-  const overall = Math.round(
-    (skillScore * 0.7 + (eduOk ? 0.1 : 0) + (expOk ? 0.1 : 0) + cityOk * 0.1) * 100
-  );
+  // 有目标岗位时才取岗位标题/职能/城市，按与就业雷达相同的公式计算岗位契合。
+  let roleFit: number | null = null;
+  let cityMatched = true;
+  if (userId && (targetRole || city)) {
+    const { rows } = await pgPool.query<{ title: string; city: string | null; functionKey: string | null }>(
+      `SELECT title, city, function_key AS "functionKey" FROM job_postings WHERE id = $1`,
+      [jobId]
+    );
+    const job = rows[0];
+    if (job && targetRole) roleFit = roleFitScore(targetRole, job.title, job.functionKey ?? "");
+    if (job && city) cityMatched = job.city === city;
+  }
+
+  const overall = scoreJobMatch({
+    skillScore,
+    cityKnown: Boolean(city),
+    cityMatched,
+    roleFit,
+  });
 
   return {
     // S5-4：对外契约统一 string（bigint 不转 Number，避免 >2^53 精度丢失）
@@ -308,7 +327,8 @@ export async function enrollGapsToTasks(userId: string, gaps: { skill: string; t
   let created = 0;
   for (const g of gaps) {
     const topicTitle = g.topicId ? titleById.get(g.topicId) : null;
-    const title = topicTitle ? `学习「${g.skill}」：${topicTitle}` : `学习技能 ${g.skill}`;
+    const skillName = formatSkillName(g.skill);
+    const title = topicTitle ? `学习「${skillName}」：${topicTitle}` : `学习技能 ${skillName}`;
     // 单个技能/模块可能被重复点击：同日同标题同主题已存在时不再插入，避免今日计划里堆重复任务。
     const existing = await pgPool.query<{ exists: number }>(
       // 只看未删除任务：用户删掉今日任务后，再从能力盘点加入同一缺口应该能重新建出来。
@@ -365,12 +385,12 @@ export async function aggregateMarketGaps(
       "SELECT skill_id, level FROM user_skills WHERE user_id = $1",
       [userId]
     );
-    rows.forEach((r) => userLevels.set(r.skill_id, r.level));
+    rows.forEach((r) => userLevels.set(Number(r.skill_id), r.level));
   }
 
   const gaps: MarketGapItem[] = [];
   for (const d of demand) {
-    const skillId = d.skill_id;
+    const skillId = Number(d.skill_id);
     const level = userLevels.get(skillId) ?? 0;
     if (level >= minLevel) continue;
     const { rows: learn } = await pgPool.query<{

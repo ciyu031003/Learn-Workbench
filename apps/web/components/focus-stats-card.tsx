@@ -235,13 +235,13 @@ export function FocusStatsCard() {
         </div>
 
         {view === "dist" ? (
-          <div className="flex h-36 items-end gap-1.5 sm:h-44">
+          <div className="flex h-36 items-stretch gap-1.5 sm:h-44">
             {stats.last14.map((d) => (
               <div key={d.date} className="group flex flex-1 flex-col items-center gap-1">
                 <div className="relative flex w-full flex-1 items-end">
                   <div
-                    className="w-full rounded-t-md bg-gradient-to-t from-primary to-[#8bb7e8] transition-all"
-                    style={{ height: `${Math.max(3, (d.minutes / maxMin) * 100)}%` }}
+                    className={cn("w-full rounded-t-md transition-all", d.minutes > 0 ? "bg-gradient-to-t from-primary to-[#8bb7e8]" : "bg-border/50")}
+                    style={{ height: d.minutes > 0 ? `${Math.max(4, (d.minutes / maxMin) * 100)}%` : "3px" }}
                     title={`${d.date} · ${d.minutes} 分钟`}
                   />
                 </div>

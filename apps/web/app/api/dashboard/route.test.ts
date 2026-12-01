@@ -67,6 +67,8 @@ describe("GET /api/dashboard", () => {
     const json = await res.json();
     expect(json.summary.overallPercent).toBe(67);
     expect(json.summary.streak).toBe(3);
+    // 对外契约必须是 camelCase：此前直接透传 SQL 行会让 sortOrder/taskType 变成 undefined。
+    expect(json.summary.todayTasks[0]).toMatchObject({ taskDate: "2026-08-13", taskType: "study", sortOrder: 0 });
     expect(json.readiness).toEqual({
       targetRole: "ICT 学习规划",
       overall: 50,

@@ -31,16 +31,16 @@ export async function GET(req: Request) {
     session_count: number;
   }>(
     `SELECT t.phase_id,
-            COALESCE(p.title, '未分类') AS phase_title,
+            CASE WHEN t.id IS NULL THEN '自由专注' ELSE COALESCE(p.title, '未分类') END AS phase_title,
             COALESCE(SUM(f.duration_seconds), 0) AS total_seconds,
             COUNT(*) AS session_count
      FROM focus_sessions f
      LEFT JOIN daily_tasks t ON t.id = f.task_id
      LEFT JOIN content_phases p ON p.id = t.phase_id
      WHERE f.user_id IS NOT DISTINCT FROM $1${anonSql}
-       AND t.career_key = $2
+       AND (t.id IS NULL OR t.career_key = $2)
        AND f.duration_seconds IS NOT NULL
-     GROUP BY t.phase_id, p.title
+     GROUP BY t.phase_id, p.title, (t.id IS NULL)
      ORDER BY total_seconds DESC`,
     params
   );

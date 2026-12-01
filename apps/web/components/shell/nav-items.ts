@@ -86,6 +86,7 @@ export const LEARN_GROUPS: readonly ShellNavGroup[] = [
   {
     title: "更多",
     items: [
+      { href: "/insights/learning", label: "学习洞察", icon: BarChart3 },
       { href: "/habits", label: "习惯打卡", icon: Repeat },
       { href: "/trackers", label: "领域记录", icon: Gauge },
       { href: "/settings/content", label: "内容管理", icon: FolderCog },
@@ -157,6 +158,7 @@ export function getNavActiveKey(pathname: string): NavActiveKey | null {
   if (pathname === "/today") return "today";
   if (pathname.startsWith("/wellbeing")) return "wellness";
   if (
+    pathname.startsWith("/insights") ||
     pathname.startsWith("/roadmap") ||
     pathname.startsWith("/tasks") ||
     pathname.startsWith("/logs") ||

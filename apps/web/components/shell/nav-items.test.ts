@@ -111,6 +111,7 @@ describe("getNavActiveKey", () => {
     expect(getNavActiveKey("/roadmap/x")).toBe("learn");
     expect(getNavActiveKey("/tasks")).toBe("learn");
     expect(getNavActiveKey("/logs/2026-10-19")).toBe("learn");
+    expect(getNavActiveKey("/insights/learning")).toBe("learn");
     expect(getNavActiveKey("/wellbeing")).toBe("wellness");
     expect(getNavActiveKey("/wellbeing/nutrition")).toBe("wellness");
     expect(getNavActiveKey("/habits")).toBe("learn");

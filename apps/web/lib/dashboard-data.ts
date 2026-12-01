@@ -101,12 +101,12 @@ export async function buildDashboardPayload(): Promise<DashboardPayload> {
     const todayTasksScope = anonScope(uid, anonId, [uid, today]);
     const todayTasksResult = await client.query<TaskRow>(
       `SELECT id, task_date, title, phase_id, topic_id, task_type, done, focus_minutes, sort_order
-       FROM daily_tasks WHERE user_id IS NOT DISTINCT FROM $1${todayTasksScope.sql} AND task_date = $2 ORDER BY sort_order, id`,
+       FROM daily_tasks WHERE user_id IS NOT DISTINCT FROM $1${todayTasksScope.sql} AND deleted_at IS NULL AND task_date = $2 ORDER BY sort_order, id`,
       todayTasksScope.params
     );
     const weekTasksScope = anonScope(uid, anonId, [uid, weekStart, today]);
     const weekTasksResult = await client.query<{ done: boolean }>(
-      `SELECT done FROM daily_tasks WHERE user_id IS NOT DISTINCT FROM $1${weekTasksScope.sql} AND task_date BETWEEN $2 AND $3`,
+      `SELECT done FROM daily_tasks WHERE user_id IS NOT DISTINCT FROM $1${weekTasksScope.sql} AND deleted_at IS NULL AND task_date BETWEEN $2 AND $3`,
       weekTasksScope.params
     );
     const focusScope = anonScope(uid, anonId, [uid, weekStart]);
@@ -152,14 +152,30 @@ export async function buildDashboardPayload(): Promise<DashboardPayload> {
           percent: c.total > 0 ? Math.round((c.done / c.total) * 100) : 0,
         };
       }),
-      // ⚠️ 保持 API 响应 shape 不变：与原 /api/dashboard 一样直接返回 SQL 行（snake_case）
-      todayTasks: todayTasksResult.rows as unknown as DashboardSummary["todayTasks"],
+      // 对外契约是 camelCase（dailyTaskSchema）；此前直接透传 SQL 行导致 sortOrder/taskType 在前端为 undefined。
+      todayTasks: todayTasksResult.rows.map((row) => ({
+        id: Number(row.id),
+        taskDate: row.task_date,
+        title: row.title,
+        phaseId: row.phase_id,
+        topicId: row.topic_id,
+        taskType: row.task_type,
+        done: Boolean(row.done),
+        focusMinutes: Number(row.focus_minutes) || 0,
+        sortOrder: Number(row.sort_order) || 0,
+      })) as DashboardSummary["todayTasks"],
       weekTaskCount: weekTasksResult.rows.length,
       weekTaskDone: weekTasksResult.rows.filter((r) => r.done).length,
       streak: computeStreak(checkinsResult.rows.map((r) => r.checkin_date), { now }),
       totalFocusMinutes: Math.round(Number(focusResult.rows[0]?.s ?? 0) / 60),
       xp: Number(xpResult.rows[0]?.x ?? 0),
-      certificates: certsResult.rows,
+      certificates: certsResult.rows.map((row) => ({
+        id: Number(row.id),
+        name: row.name,
+        targetDate: row.target_date,
+        status: row.status as DashboardSummary["certificates"][number]["status"],
+        note: row.note,
+      })),
       logsThisWeek: Number(logsResult.rows[0]?.n ?? 0),
     } as unknown as DashboardSummary;
     const readiness = await computeReadiness(uid, anonId);
@@ -287,16 +303,4 @@ export async function buildWellbeingToday(): Promise<WellbeingToday> {
     },
     plan,
   } as unknown as WellbeingToday;
-}
-
-export interface DashboardPageData {
-  summary: DashboardSummary;
-  readiness: CareerReadiness;
-  wellbeing: WellbeingToday;
-}
-
-/** Server Component 首屏数据：一次返回 summary/readiness/wellbeing（并行） */
-export async function getDashboardPageData(): Promise<DashboardPageData> {
-  const [payload, wellbeing] = await Promise.all([buildDashboardPayload(), buildWellbeingToday()]);
-  return { summary: payload.summary, readiness: payload.readiness, wellbeing };
 }

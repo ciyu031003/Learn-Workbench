@@ -1,5 +1,6 @@
 import { pgPool } from "@/lib/db";
 import { logger } from "@/lib/logger";
+import { roleFitScore, scoreJobMatch } from "@/lib/role-fit";
 
 /**
  * 就业雷达：用户画像 × 岗位集 的规则版匹配（B 为主，A 兜底）。
@@ -96,26 +97,6 @@ function normalizeTargetRole(value: string | null | undefined): string | null {
 }
 
 /** 岗位文本规范化：去掉所有空白并转小写，供包含匹配用（中文按字面子串，不做分词）。 */
-function normalizeRoleText(value: string): string {
-  return value.replace(/\s+/g, "").toLowerCase();
-}
-
-/**
- * 岗位契合度 0..1（仅在存在生效目标岗位时参与打分）。
- * 口径：生效目标岗位与「岗位标题 / 岗位职能（function_key）」规范化后互相包含即命中 ——
- * 已经覆盖「安全工程师」⊂「网络安全工程师」和「前端」⊂「前端开发工程师」两种常见写法；
- * function_key 的「其他」是未分类占位，不参与匹配，避免被反向包含误判。
- * 调用方已保证 targetRole 非空；这里仍对规范化后为空的情况兜 0（不命中）。
- */
-function roleFitScore(targetRole: string, title: string, functionKey: string): number {
-  const target = normalizeRoleText(targetRole);
-  if (!target) return 0;
-  const texts = [normalizeRoleText(title)];
-  const fn = normalizeRoleText(functionKey);
-  if (fn && fn !== "其他") texts.push(fn);
-  return texts.some((text) => text.includes(target) || target.includes(text)) ? 1 : 0;
-}
-
 interface ScoredRow {
   id: string | number;
   title: string;
@@ -280,18 +261,14 @@ export async function computeRadar(
     const total = Number(r.total_weight ?? 0);
     const hit = Number(r.hit_weight ?? 0);
     const skillScore = total > 0 ? hit / total : 0;
-    const cityOk = !profileCity ? 0.5 : r.city === profileCity ? 1 : 0;
-    // 两档口径（见文件头）：无目标岗位沿用旧权重（存量分数不漂移）；有目标岗位才引入岗位契合项
-    const overall = targetRole
-      ? Math.round(
-          (skillScore * 0.6 +
-            roleFitScore(targetRole, r.title, r.function_key ?? "") * 0.1 +
-            0.1 +
-            0.1 +
-            cityOk * 0.1) *
-            100
-        )
-      : Math.round((skillScore * 0.7 + 0.1 + 0.1 + cityOk * 0.1) * 100);
+    // 两档口径：无目标岗位沿用旧权重（存量分数不漂移）；有目标岗位才引入岗位契合项。
+    // 单岗位详情（computeJobMatch）复用同一评分函数，避免同一岗位出现两个分数。
+    const overall = scoreJobMatch({
+      skillScore,
+      cityKnown: Boolean(profileCity),
+      cityMatched: r.city === profileCity,
+      roleFit: targetRole ? roleFitScore(targetRole, r.title, r.function_key ?? "") : null,
+    });
 
     const missing = (r.missing ?? []).map((skill) => ({ skill }));
     const gapHours = missing.reduce((a, m) => a + (hoursBySkill.get(m.skill) ?? 0), 0);

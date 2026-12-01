@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { cn } from "@/lib/utils";
+import { formatSkillName } from "@/lib/skill-labels";
 import {
   Radar, MapPin, GraduationCap, Clock3, CheckCircle2, Circle, TrendingUp,
   Building2, Flame, Loader2, ExternalLink, Sparkles, Target,
@@ -113,7 +114,7 @@ export default function CareerRadarPage() {
         {
           key: "skill",
           label: "最热技能",
-          value: market.bySkill[0] ? `${market.bySkill[0].skill} · ${market.bySkill[0].count}` : "—",
+          value: market.bySkill[0] ? `${formatSkillName(market.bySkill[0].skill)} · ${market.bySkill[0].count}` : "—",
           icon: Flame,
         },
         {
@@ -273,12 +274,12 @@ function JobSignalCard({ job }: { job: RadarJob }) {
           <div className="flex flex-wrap gap-1.5">
             {matched.map((s) => (
               <span key={`m-${s.skill}`} className="inline-flex items-center gap-1 rounded-full border border-success/40 bg-success/10 px-2 py-0.5 text-caption-1-medium text-text-primary">
-                <CheckCircle2 className="size-3 text-success" />{s.skill}
+                <CheckCircle2 className="size-3 text-success" />{formatSkillName(s.skill)}
               </span>
             ))}
             {missing.map((s) => (
               <span key={`x-${s.skill}`} className="inline-flex items-center gap-1 rounded-full border border-border-button-default bg-background-tertiary-default px-2 py-0.5 text-caption-1-medium text-muted-foreground">
-                <Circle className="size-3" />{s.skill}
+                <Circle className="size-3" />{formatSkillName(s.skill)}
               </span>
             ))}
           </div>

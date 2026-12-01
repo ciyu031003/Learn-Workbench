@@ -29,7 +29,7 @@ export async function GET(req: Request) {
     params.push(anonId);
   }
   const { rows } = await pgPool.query(
-    `SELECT id, task_date, title, phase_id, topic_id, task_type, done, focus_minutes, sort_order, career_key
+    `SELECT id, task_date AS "taskDate", title, phase_id AS "phaseId", topic_id AS "topicId", task_type AS "taskType", done, focus_minutes AS "focusMinutes", sort_order AS "sortOrder", career_key AS "careerKey"
      FROM daily_tasks WHERE user_id IS NOT DISTINCT FROM $1 AND task_date = $2 AND career_key = $3${anonSql} ORDER BY sort_order, id`,
     params
   );

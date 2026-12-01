@@ -23,6 +23,7 @@ import { useDomainStore } from "@/store/domain-store";
 import { useToastStore } from "@/store/toast-store";
 import { parseAutofocusParams } from "@/lib/autofocus";
 import { cn } from "@/lib/utils";
+import { formatTaskTitle } from "@/lib/skill-labels";
 import { Celebration } from "@/components/celebration";
 
 const TYPES = ["study", "agent", "output", "review", "exam"] as const;
@@ -191,7 +192,7 @@ export default function TasksPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const totalFocus = tasks.reduce((a, t) => a + t.focusMinutes, 0);
+  const totalFocus = tasks.reduce((a, t) => a + (Number(t.focusMinutes) || 0), 0);
   const doneCount = tasks.filter((t) => t.done).length;
   const allDone = tasks.length > 0 && doneCount === tasks.length;
 
@@ -442,7 +443,7 @@ export default function TasksPage() {
                           t.done ? "text-text-tertiary line-through" : "text-text-primary"
                         }`}
                       >
-                        {t.title}
+                        {formatTaskTitle(t.title)}
                       </span>
                       <Badge variant="muted">{taskTypeLabels[t.taskType] ?? t.taskType}</Badge>
                       {t.focusMinutes > 0 ? (

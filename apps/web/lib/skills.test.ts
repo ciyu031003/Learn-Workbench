@@ -46,12 +46,50 @@ describe("computeJobMatch (P2)", () => {
         ],
       } as never)
       // V3 Profile 收敛：computeJobMatch 缺 opts.city 时读 user_settings.current_city
-      .mockResolvedValueOnce({ rows: [{ city: "北京" }] } as never);
+      .mockResolvedValueOnce({ rows: [{ city: "北京", targetRole: null }] } as never)
+      // 城市已知时补取岗位城市，用于城市命中判断
+      .mockResolvedValueOnce({ rows: [{ title: "后端工程师", city: "北京", functionKey: "backend" }] } as never);
     const m = await computeJobMatch("u-1", 10);
     expect(m.overall).toBeGreaterThan(0);
     expect(m.matchedSkills.some((s) => s.skill === "python" && s.hit)).toBe(true);
     expect(m.matchedSkills.some((s) => s.skill === "redis" && s.partial)).toBe(true);
     expect(m.missingSkills).toHaveLength(0);
+  });
+
+  it("matches bigint skill ids serialized as strings", async () => {
+    queryMock
+      .mockResolvedValueOnce({
+        rows: [{ skill_id: "1", name: "linux", weight: 1 }],
+      } as never)
+      .mockResolvedValueOnce({
+        rows: [{ skill_id: "1", level: 3 }],
+      } as never)
+      .mockResolvedValueOnce({ rows: [{ city: "北京", targetRole: null }] } as never)
+      .mockResolvedValueOnce({ rows: [{ title: "运维工程师", city: "北京", functionKey: "ops" }] } as never);
+    const m = await computeJobMatch("u-1", 12);
+    expect(m.matchedSkills).toEqual([{ skill: "linux", level: 3, hit: true, partial: false }]);
+    expect(m.missingSkills).toEqual([]);
+  });
+
+  it("有目标岗位时与就业雷达使用同一条评分公式", async () => {
+    queryMock
+      .mockResolvedValueOnce({
+        rows: [
+          { skill_id: 1, name: "python", weight: 1 },
+          { skill_id: 2, name: "redis", weight: 1 },
+        ],
+      } as never)
+      .mockResolvedValueOnce({
+        rows: [
+          { skill_id: 1, level: 3 },
+          { skill_id: 2, level: 1 },
+        ],
+      } as never)
+      .mockResolvedValueOnce({ rows: [{ city: "北京", targetRole: "前端工程师" }] } as never)
+      .mockResolvedValueOnce({ rows: [{ title: "web前端工程师", city: "北京", functionKey: "frontend" }] } as never);
+    const m = await computeJobMatch("u-1", 13);
+    // 技能 0.75 × 0.6 + 岗位契合 1 × 0.1 + 学历 0.1 + 经验 0.1 + 城市 1 × 0.1 = 0.85
+    expect(m.overall).toBe(85);
   });
 
   it("reports missing skills when user has no profile", async () => {
@@ -70,7 +108,7 @@ describe("computeSkillGaps (P2)", () => {
     queryMock
       .mockResolvedValueOnce({ rows: [{ skill_id: 1, name: "docker", weight: 1 }] } as never)
       .mockResolvedValueOnce({ rows: [] } as never)
-      .mockResolvedValueOnce({ rows: [{ city: null }] } as never) // V3 城市兜底查询
+      .mockResolvedValueOnce({ rows: [{ city: null, targetRole: null }] } as never) // V3 城市兜底查询
       .mockResolvedValueOnce({
         rows: [{ skill_id: 1, name: "docker", topic_id: 403, topic_title: "批量运维工具", estimate_hours: 8 }],
       } as never);
@@ -197,4 +235,3 @@ describe("user skill CRUD", () => {
     );
   });
 });
-

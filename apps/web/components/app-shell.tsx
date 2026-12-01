@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { todayISOInZone } from "@learn-workbench/shared/domains";
 import { Toaster } from "@/components/ui/toaster";
 import { DesktopNav } from "@/components/shell/desktop-nav";
+import { DesktopRail } from "@/components/shell/desktop-rail";
 import { MobileTopBar } from "@/components/shell/mobile-top-bar";
 import { BottomTabBar } from "@/components/shell/bottom-tab-bar";
 import { WellbeingFloat } from "@/components/shell/wellbeing-float";
@@ -47,6 +48,9 @@ export function AppShell({ children, shellData }: { children: React.ReactNode; s
       {/* 顶栏/页面共享动效样式：挂在外壳里，保证**每个**带导航的页面都有（含 reduced-motion 守护） */}
       <WebMotionStyles />
 
+      {/* Web 端数据工作台侧栏（≥1280px）；中屏仍使用兼容顶导 */}
+      <DesktopRail date={date} shell={shellData} />
+
       {/* 桌面端顶导（毛玻璃：首页/我的一天/专注 + 学习三组下拉 + 招花/职业/设置） */}
       <DesktopNav date={date} shell={shellData} />
 
@@ -54,7 +58,7 @@ export function AppShell({ children, shellData }: { children: React.ReactNode; s
       <MobileTopBar date={date} downloadUrl={shellData.downloadUrl} />
 
       <main className="app-main relative z-0 min-h-screen">
-        <div className="mx-auto w-full max-w-[1120px] px-4 py-6 sm:px-6 lg:px-8 lg:py-9">{children}</div>
+        <div className="mx-auto w-full max-w-[1360px] px-4 py-6 sm:px-6 lg:px-8 lg:py-9 xl:px-10">{children}</div>
       </main>
 
       {/* 移动端底部导航（毛玻璃，5 入口） */}

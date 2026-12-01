@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useToastStore } from "@/store/toast-store";
 import { Loader2, TrendingUp, CheckCircle2, PlusCircle, Target, Sparkles, MapPin } from "lucide-react";
+import { formatSkillName, skillCategoryLabel, skillLevelLabel } from "@/lib/skill-labels";
 
 /** 局部样式（不动 globals.css） */
 const GAP_STYLES = `
@@ -27,11 +28,6 @@ const GAP_STYLES = `
 }
 `;
 
-const CATEGORY_LABELS: Record<string, string> = {
-  backend: "后端", frontend: "前端", data: "数据", ops: "运维/云",
-  ai: "AI", network: "网络", security: "安全", cloud: "云计算", soft: "软技能", "": "其他",
-};
-const LEVEL_LABELS = ["未掌握", "了解", "入门", "熟练", "精通", "专家"];
 
 /** 学习 × 招聘打通：市场高频需求 × 我的能力缺口（聚合视图，技能树页） */
 export function MarketGapsCard({ limit = 10 }: { limit?: number }) {
@@ -75,7 +71,7 @@ export function MarketGapsCard({ limit = 10 }: { limit?: number }) {
       });
       const d = await r.json().catch(() => null);
       if (!r.ok) throw new Error(d?.error || "加入失败");
-      pushToast(`已加入「${g.skill}」学习任务到今日计划`, "success");
+      pushToast(`已加入「${formatSkillName(g.skill)}」学习任务到今日计划`, "success");
     } catch (e) {
       pushToast(e instanceof Error ? e.message : "加入失败", "error");
     } finally {
@@ -115,8 +111,8 @@ export function MarketGapsCard({ limit = 10 }: { limit?: number }) {
               <div key={g.skillId} className="mgc-row flex flex-col gap-2 rounded-xl border border-white/15 bg-muted/30 px-3 py-2.5">
                 <div className="flex items-center gap-2">
                   <Target className="size-4 shrink-0 text-primary" />
-                  <span className="min-w-0 truncate text-sm font-semibold">{g.skill}</span>
-                  <Badge variant="muted" className="shrink-0 text-[11px]">{CATEGORY_LABELS[g.category] ?? "其他"}</Badge>
+                  <span className="min-w-0 truncate text-sm font-semibold">{formatSkillName(g.skill)}</span>
+                  <Badge variant="muted" className="shrink-0 text-[11px]">{skillCategoryLabel(g.category)}</Badge>
                   {/* 需求条：直观呈现"这个技能在市场上被要得多不多" */}
                   <span className="hidden h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted sm:block">
                     <span
@@ -129,7 +125,7 @@ export function MarketGapsCard({ limit = 10 }: { limit?: number }) {
 
                 <div className="flex flex-wrap items-center gap-2">
                   {/* 我的掌握度：5 段点阵，替代原来一行文字里的"我：入门" */}
-                  <span className="inline-flex items-center gap-1" title={`我的水平：${LEVEL_LABELS[g.myLevel] ?? "未掌握"}`}>
+                  <span className="inline-flex items-center gap-1" title={`我的水平：${skillLevelLabel(g.myLevel)}`}>
                     {[0, 1, 2, 3, 4].map((d) => (
                       <span
                         key={d}
@@ -140,7 +136,7 @@ export function MarketGapsCard({ limit = 10 }: { limit?: number }) {
                         style={{ animationDelay: `${Math.min(i, 10) * 40 + d * 30}ms` }}
                       />
                     ))}
-                    <span className="ml-1 text-[11px] text-muted-foreground">{LEVEL_LABELS[g.myLevel] ?? "未掌握"}</span>
+                    <span className="ml-1 text-[11px] text-muted-foreground">{skillLevelLabel(g.myLevel)}</span>
                   </span>
                   {g.topicTitle ? (
                     <Link

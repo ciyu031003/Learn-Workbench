@@ -20,6 +20,10 @@ describe("GET /api/tasks", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ tasks: [{ id: 1, title: "T" }] });
     expect(queryMock).toHaveBeenCalledWith(expect.any(String), ["u-1", "2026-08-13", "ict"]);
+    // 客户端 DailyTask 用 camelCase：SQL 必须显式别名，否则 focusMinutes/taskType 全是 undefined
+    const sql = String(queryMock.mock.calls[1][0]);
+    expect(sql).toContain('focus_minutes AS "focusMinutes"');
+    expect(sql).toContain('task_type AS "taskType"');
   });
 
   it("filters by an explicit career param", async () => {
