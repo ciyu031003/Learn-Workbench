@@ -47,6 +47,7 @@ import { friendlyError } from "@/lib/friendly-error";
 
 import { WEEKDAY_LABELS, readingTitle } from "./learn-widgets";
 import { makeStyles } from "./learn-styles";
+import { resolveMomentumRecommendation, type LearnMomentumModel } from "./learn-momentum-model";
 
 /**
  * 学习页「继续学习」卡的展示模型（三态之一：读到一半 / 收藏的章节 / 还没开始）。
@@ -90,21 +91,7 @@ export type LearnChapterNode = {
   onOpenDetails: () => void;
 };
 
-/** 学习舱头部（eyebrow + 两行标题 + 环 + 说明 + chips + 通栏 CTA）的展示模型 */
-export type LearnMomentumModel = {
-  goalMinutes: number;
-  todayMinutes: number;
-  goalPercent: number;
-  goalReached: boolean;
-  streak: number;
-  kicker: string;
-  title: string;
-  meta: string;
-  cta: string;
-  ctaA11y: string;
-  onCta: () => void;
-  secondary: { key: "tasks" | "review" | "exam408"; label: string; a11y: string; onPress: () => void }[];
-};
+
 
 export type LearnCabinModel = {
   eyebrow: string;
@@ -635,51 +622,41 @@ export function useLearnScreen() {
     const goalReached = todayMinutes >= goalMinutes;
     const openCount = openTodayTasks.length;
     const doneCount = todayTasks.length - openCount;
-    const nextTask = openTodayTasks[0];
-    let kicker = "今天从一小步开始";
-    let title = "408 速刷 10 题";
-    let meta = "先做 10 题，找到今天的学习状态";
-    let cta = "去 408 专区";
-    let onCta = () => router.push("/exam-408" as never);
+    const recommendation = resolveMomentumRecommendation({
+      goalReached,
+      streak: stats.streak,
+      reviewDue: reviewStats?.due ?? 0,
+      reviewReady: Boolean(reviewStats?.remoteOk),
+      openTaskCount: openCount,
+      doneTaskCount: doneCount,
+      totalTaskCount: todayTasks.length,
+      nextTaskTitle: openTodayTasks[0]?.title ?? null,
+      resume: resume ? { title: continueCard.title, meta: continueCard.meta, cta: continueCard.cta } : null,
+    });
 
-    if (reviewStats?.remoteOk && reviewStats.due > 0) {
-      kicker = "今日热身";
-      title = "先清 " + reviewStats.due + " 个到期复习";
-      meta = "5 分钟唤醒记忆，再进入新内容";
-      cta = "开始复习";
-      onCta = () => router.push("/quiz/review" as never);
-    } else if (nextTask) {
-      kicker = "今日计划";
-      title = nextTask.title;
-      meta = "今日 " + doneCount + "/" + todayTasks.length + " 已完成" + (openCount > 0 ? " · 还剩 " + openCount + " 项" : "");
-      cta = "接着完成";
-      onCta = () => router.push("/tasks" as never);
-    } else if (resume) {
-      kicker = "继续上次";
-      title = continueCard.title;
-      meta = continueCard.meta;
-      cta = continueCard.cta;
-      onCta = continueCard.onPress;
-    }
-
-    if (goalReached) {
-      kicker = "今日目标已达成";
-      meta = (stats.streak > 0 ? "连续 " + stats.streak + " 天 · " : "") + "想加练一组也随时可以";
-    } else if (stats.streak > 0) {
-      meta += " · 连续 " + stats.streak + " 天";
+    let onCta: () => void;
+    switch (recommendation.action) {
+      case "review":
+        onCta = () => router.push("/quiz/review" as never);
+        break;
+      case "tasks":
+        onCta = () => router.push("/tasks" as never);
+        break;
+      case "resume":
+        onCta = continueCard?.onPress ?? (() => router.push("/roadmap" as never));
+        break;
+      default:
+        onCta = () => router.push("/exam-408" as never);
     }
 
     return {
+      ...recommendation,
       goalMinutes,
       todayMinutes,
       goalPercent,
       goalReached,
       streak: stats.streak,
-      kicker,
-      title,
-      meta,
-      cta,
-      ctaA11y: title + "，" + cta,
+      ctaA11y: recommendation.title + "，" + recommendation.cta,
       onCta,
       secondary: [
         {

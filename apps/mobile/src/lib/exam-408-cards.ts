@@ -504,6 +504,56 @@ export function formatAccuracy(accuracy: number | null): string {
   return Math.round(accuracy * 100) + "%";
 }
 
+/** 408 今日冲刺卡的日目标（与卡片 UI 共用，避免文案和环形进度各写一份） */
+export const EXAM408_DAILY_CARD_GOAL = 10;
+
+export interface Exam408TodayCopy {
+  reached: boolean;
+  title: string;
+  meta: string;
+  cta: string;
+}
+
+/**
+ * 408 今日冲刺卡文案决策（纯函数，便于单测）。
+ *
+ * 优先级：无统计数据 → 开始刷卡；有到期卡 → 复习到期；否则刷新卡；
+ * 都没有 → 再巩固一组。目标达成只改变标题，不抢走到期/新卡入口。
+ */
+export function resolveExam408TodayCopy({
+  hasBoard,
+  loading,
+  done,
+  due,
+  fresh,
+}: {
+  hasBoard: boolean;
+  loading: boolean;
+  done: number;
+  due: number;
+  fresh: number;
+}): Exam408TodayCopy {
+  const reached = done >= EXAM408_DAILY_CARD_GOAL;
+  const title = reached
+    ? "今日目标已达成"
+    : done > 0
+      ? "已刷 " + done + " 张，再推一把"
+      : "今天先刷 " + EXAM408_DAILY_CARD_GOAL + " 张";
+  const meta = loading
+    ? "正在读取今日进度…"
+    : hasBoard
+      ? "到期 " + due + " 张 · 新卡 " + fresh + " 张"
+      : "登录后记录每日刷卡进度";
+  const cta = !hasBoard
+    ? "开始刷 " + EXAM408_DAILY_CARD_GOAL + " 张"
+    : due > 0
+      ? "复习 " + due + " 张到期卡"
+      : fresh > 0
+        ? "刷 " + fresh + " 张新卡"
+        : "再巩固 " + EXAM408_DAILY_CARD_GOAL + " 张";
+  return { reached, title, meta, cta };
+}
+
 /* ------------------------------------------------------------------ */
 /* 纯函数：刷卡状态机（P11 修复：翻面 / 评级视觉 / 进度文案）              */
 /* ------------------------------------------------------------------ */

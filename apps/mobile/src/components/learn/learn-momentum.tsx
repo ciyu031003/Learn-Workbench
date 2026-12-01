@@ -7,7 +7,7 @@ import { RingProgress } from "@/components/ring-progress";
 import { useTheme } from "@/theme";
 
 import { makeStyles } from "./learn-styles";
-import type { LearnMomentumModel } from "./use-learn-screen";
+import type { LearnMomentumModel } from "./learn-momentum-model";
 
 const SECONDARY_ICONS = {
   tasks: "list",
@@ -31,10 +31,21 @@ export function LearnMomentumCard({ model }: { model: LearnMomentumModel }) {
 
   return (
     <View style={styles.momentumCard}>
+      {/* 装饰光晕：与职业能力盘点 / 408 冲刺卡同一套材质语言 */}
+      <View pointerEvents="none" style={styles.momentumGlow} />
+      <View pointerEvents="none" style={styles.momentumGlowWarm} />
+
       <View style={styles.momentumTop}>
-        <RingProgress size={62} strokeWidth={7} progress={model.goalPercent}>
-          <Text style={styles.momentumValue}>{model.todayMinutes}/{model.goalMinutes}</Text>
-          <Text style={styles.momentumUnit}>分钟</Text>
+        <RingProgress
+          size={66}
+          strokeWidth={7}
+          progress={model.goalPercent}
+          color={model.goalReached ? colors.success : undefined}
+        >
+          <Text maxFontSizeMultiplier={1.25} style={styles.momentumValue}>
+            {model.todayMinutes}/{model.goalMinutes}
+          </Text>
+          <Text maxFontSizeMultiplier={1.25} style={styles.momentumUnit}>分钟</Text>
         </RingProgress>
         <View style={styles.momentumCopy}>
           <Text style={styles.momentumKicker}>{model.kicker}</Text>

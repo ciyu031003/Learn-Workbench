@@ -11,6 +11,8 @@ import {
   buildCareerStrengths,
   pickCapabilityJob,
   rankCapabilityJobs,
+  formatSkillName,
+  skillCategoryLabel,
   buildGapSkillItems,
   buildSubtitle,
   buildWeekActions,
@@ -398,6 +400,29 @@ describe("领域能力盘点（buildCapabilityModules / buildCareerStrengths）"
     expect(modules[0].skills[1]).toMatchObject({ skill: "Vite", currentLevel: null, hours: 12 });
   });
 
+  it("技能名按技术常用写法展示，分类 key 转中文", () => {
+    expect(formatSkillName("git")).toBe("Git");
+    expect(formatSkillName("typescript")).toBe("TypeScript");
+    expect(formatSkillName("solid")).toBe("Solid");
+    expect(formatSkillName("SQL 优化")).toBe("SQL 优化");
+    expect(skillCategoryLabel("ops")).toBe("运维");
+    expect(skillCategoryLabel("frontend")).toBe("前端");
+    expect(skillCategoryLabel("")).toBe("");
+    expect(skillCategoryLabel("custom")).toBe("custom");
+
+    const plan = {
+      job: { id: 1, title: "前端", company: "某公司", city: "北京", salaryText: "10-15K", education: "本科", experience: "1-3年" },
+      match: 72,
+      totalHours: 20,
+      estimatedWeeks: 2,
+      phases: [{ phaseId: 3, phaseTitle: "工程化", phaseKey: "phase-3", sortOrder: 3, hours: 20, skills: [gap("git")] }],
+      gaps: [gap("git")],
+    } as never;
+    const skills = [{ id: 11, name: "git", category: "ops", level: 2, source: "manual" }] as never;
+    const modules = buildCapabilityModules(plan, skills);
+    expect(modules[0].skills[0]).toMatchObject({ skill: "git", displayName: "Git", category: "ops" });
+  });
+
   it("没有岗位计划时返回空数组", () => {
     expect(buildCapabilityModules(null, [])).toEqual([]);
   });
@@ -412,6 +437,27 @@ describe("领域能力盘点（buildCapabilityModules / buildCareerStrengths）"
     const strengths = buildCareerStrengths(skills);
     expect(strengths.map((item) => item.label)).toEqual(["Alpha", "Beta", "Zeta"]);
     expect(strengths[0].detail).toBe("Lv4 · frame");
+  });
+
+  it("优势分类输出中文，技能名保持技术写法", () => {
+    const skills = [
+      { id: 1, name: "linux", category: "ops", level: 3, source: "manual" },
+      { id: 2, name: "typescript", category: "frontend", level: 4, source: "manual" },
+    ] as never;
+    const strengths = buildCareerStrengths(skills);
+    expect(strengths[0]).toMatchObject({ label: "TypeScript", detail: "Lv4 · 前端" });
+    expect(strengths[1]).toMatchObject({ label: "Linux", detail: "Lv3 · 运维" });
+  });
+
+  it("传岗位技能范围时只保留与该岗位相关的优势", () => {
+    const skills = [
+      { id: 1, name: "linux", category: "ops", level: 3, source: "manual" },
+      { id: 2, name: "typescript", category: "frontend", level: 4, source: "manual" },
+      { id: 3, name: "git", category: "soft", level: 1, source: "manual" },
+    ] as never;
+    expect(buildCareerStrengths(skills, ["typescript"]).map((item) => item.label)).toEqual(["TypeScript"]);
+    expect(buildCareerStrengths(skills, ["git"])).toEqual([]);
+    expect(buildCareerStrengths(skills, [])).toEqual([]);
   });
 
   it("盘点岗位优先有缺失技能的岗位，全部无缺口时保持雷达顺序", () => {

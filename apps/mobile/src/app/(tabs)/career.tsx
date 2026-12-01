@@ -51,6 +51,7 @@ export default function CareerScreen() {
     matrixMeta,
     gapBars,
     gapMeta,
+    profileEmpty,
     gapEnrolling,
     handleGenerateGaps,
     careerPlan,
@@ -141,7 +142,13 @@ export default function CareerScreen() {
               onOpenJob={handleOpenTargetJob}
             />
           ) : (
-            <CareerGapBars bars={gapBars} count={gapBars.length} enrolling={gapEnrolling} onGenerate={handleGenerateGaps} />
+            <CareerGapBars
+              bars={gapBars}
+              count={gapBars.length}
+              enrolling={gapEnrolling}
+              profileEmpty={profileEmpty}
+              onGenerate={handleGenerateGaps}
+            />
           )}
         </Animated.View>
 

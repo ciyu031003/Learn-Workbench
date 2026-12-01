@@ -41,7 +41,6 @@ export default function TodayScreen() {
     tabBarSpace,
     todayScrollRef,
     todayRefresh,
-    reduced,
     quote,
     // Day Sheet 抬头 / 时间弧
     dateNum,
@@ -175,7 +174,6 @@ export default function TodayScreen() {
           todayDone={todayDone}
           total={todayTasks.length}
           pendingHabits={pendingHabits}
-          reduced={reduced}
           onToggleTask={toggleTaskDone}
           fireBurst={fireBurst}
           maybeCelebratePlan={maybeCelebratePlan}

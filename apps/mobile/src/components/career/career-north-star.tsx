@@ -1,7 +1,7 @@
 import { useId, useMemo } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
-import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from "react-native-svg";
+import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 
 import { PressableScale } from "@/components/pressable-scale";
 import { Icon } from "@/components/ui/icon";

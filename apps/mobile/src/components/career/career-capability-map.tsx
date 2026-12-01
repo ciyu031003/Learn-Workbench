@@ -15,11 +15,7 @@ import {
 } from "@/theme/tokens";
 import type { JobLearningPlan, SkillGapItem } from "@learn-workbench/shared/schemas";
 
-import type {
-  CareerCapabilityModule,
-  CareerDirection,
-  CareerStrength,
-} from "./career-model";
+import { skillCategoryLabel, type CareerCapabilityModule, type CareerDirection, type CareerStrength } from "./career-model";
 
 /**
  * ③ 领域能力盘点（职业 → 学习闭环）。
@@ -110,7 +106,7 @@ export function CareerCapabilityMap({
           ))}
         </View>
       ) : (
-        <Text style={styles.emptyText}>技能画像里还没有 Lv3 技能；先补一项，优势就会开始长出来。</Text>
+        <Text style={styles.emptyText}>该岗位还没有匹配到你的 Lv3 技能；先补一项，优势就会开始长出来。</Text>
       )}
 
       <View style={styles.divider} />
@@ -118,23 +114,31 @@ export function CareerCapabilityMap({
       <View style={styles.sectionHead}>
         <Text style={styles.sectionLabel}>按学习模块补齐</Text>
         <Text style={styles.sectionMeta}>
-          {plan ? (modules.length > 0 ? modules.length + " 个模块 · 约 " + (plan.estimatedWeeks || 1) + " 周" : "暂无课程缺口") : "等待岗位计划"}
+          {plan
+            ? modules.length > 0
+              ? modules.length + " 个模块" + (plan.estimatedWeeks > 0 ? " · 约 " + plan.estimatedWeeks + " 周" : " · 时长待估")
+              : "暂无课程缺口"
+            : "等待岗位计划"}
         </Text>
       </View>
 
       {modules.length > 0 ? (
-        modules.map((module) => {
+        modules.map((module, index) => {
           const canEnroll = module.skills.some((skill) => skill.enrollable);
           const moduleBusy = enrollingKey === module.key;
           return (
             <View key={module.key} style={styles.module}>
               <View style={styles.moduleHead}>
+                <View style={styles.moduleIndex}>
+                  <Text style={styles.moduleIndexText}>{String(index + 1).padStart(2, "0")}</Text>
+                </View>
                 <View style={styles.moduleTitleWrap}>
-                  <Text style={styles.moduleTitle} numberOfLines={1}>
+                  <Text style={styles.moduleTitle} numberOfLines={2}>
                     {module.title}
                   </Text>
                   <Text style={styles.moduleMeta}>
-                    {module.skills.length} 项技能 · 约 {Math.round(module.hours)}h
+                    {module.skills.length} 项技能
+                    {module.hours > 0 ? " · 约 " + Math.round(module.hours) + "h" : " · 时长待估"}
                   </Text>
                 </View>
                 <PressableScale
@@ -159,21 +163,24 @@ export function CareerCapabilityMap({
 
               {module.skills.map((skill) => {
                 const busy = enrollingKey === skill.key;
-                const levelLabel = skill.currentLevel === null ? "未掌握" : "Lv" + skill.currentLevel;
+                const levelLabel =
+                  skill.currentLevel === null || skill.currentLevel <= 0 ? "未掌握" : "Lv" + skill.currentLevel;
+                const categoryLabel = skillCategoryLabel(skill.category);
                 return (
                   <View key={skill.key} style={styles.skillRow}>
                     <View style={styles.skillBody}>
                       <View style={styles.skillTitleRow}>
                         <Text style={styles.skillName} numberOfLines={1}>
-                          {skill.skill}
+                          {skill.displayName}
                         </Text>
                         <Text style={styles.levelBadge}>
                           {levelLabel} → Lv{skill.targetLevel}
                         </Text>
                       </View>
                       <Text style={styles.skillMeta} numberOfLines={1}>
+                        {categoryLabel ? categoryLabel + " · " : ""}
                         {skill.topicTitle ?? "暂无关联课程"}
-                        {skill.hours ? " · 约 " + skill.hours + "h" : ""}
+                        {skill.hours && skill.hours > 0 ? " · 约 " + skill.hours + "h" : ""}
                       </Text>
                     </View>
                     <PressableScale
@@ -361,6 +368,17 @@ const makeStyles = (colors: ThemeColors) =>
       backgroundColor: colors.surfaceStrong,
     },
     moduleHead: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+    moduleIndex: {
+      width: 26,
+      height: 26,
+      borderRadius: radius.sm,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: colors.primarySoft,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: withAlpha(colors.primary, 0.22),
+    },
+    moduleIndexText: { ...typography.eyebrow, fontWeight: "800", color: colors.primary, ...tabularNums },
     moduleTitleWrap: { flex: 1, minWidth: 0, gap: 1 },
     moduleTitle: { ...typography.callout, fontWeight: "800", color: colors.text },
     moduleMeta: { ...typography.eyebrow, color: colors.textMuted },

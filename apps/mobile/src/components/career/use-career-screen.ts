@@ -73,6 +73,8 @@ export function useCareerScreen() {
   /** 技能差距 → 学习任务（唯一写操作）的进行中状态 + 结果提示 */
   const [gapEnrolling, setGapEnrolling] = useState(false);
   const [enrollingKey, setEnrollingKey] = useState<string | null>(null);
+  /** 同步锁：state 更新是异步的，连续快速点击会在同一帧穿过 guard 造成重复请求 */
+  const enrollingRef = useRef(false);
   const [toast, setToast] = useState<{ message: string; kind: ToastKind } | null>(null);
   const showToast = useCallback((message: string, kind: ToastKind = "success") => {
     setToast({ message, kind });
@@ -89,6 +91,7 @@ export function useCareerScreen() {
       setRadar(null);
       setCareerPlan(null);
       setEnrollingKey(null);
+      enrollingRef.current = false;
     }
     try {
       // 统一走 apiGetJson（不抛异常、Bearer 由请求层注入、错误按 network/auth/client/server 分类）
@@ -169,9 +172,21 @@ export function useCareerScreen() {
   const gapSkillNames = useMemo(() => uniqueGapSkillNames(radarTop), [radarTop]);
   const gapBars = useMemo(() => buildGapBars(skills, gapSkillNames), [skills, gapSkillNames]);
   const capabilityModules = useMemo(() => buildCapabilityModules(careerPlan, skills), [careerPlan, skills]);
-  const careerStrengths = useMemo(() => buildCareerStrengths(skills), [skills]);
+  /** 目标岗位要求过的技能名：优势只展示与本岗位相关的 Lv3 技能 */
+  const strengthScope = useMemo(() => {
+    if (!careerPlan) return undefined;
+    const job = radarTop.find((item) => item.jobId === careerPlan.job.id);
+    if (!job) return undefined;
+    return (job.matchedSkills ?? []).map((item) => item.skill);
+  }, [careerPlan, radarTop]);
+  const careerStrengths = useMemo(
+    () => buildCareerStrengths(skills, strengthScope),
+    [skills, strengthScope]
+  );
   const skillGapCount = countGapSkills(skills);
   const gapCount = skillGapCount > 0 ? skillGapCount : gapBars.length;
+  /** 画像为空时，缺口 CTA 必须先去简历页补技能，而不是把用户送去今日任务 */
+  const profileEmpty = skills.length === 0;
   /** 技能缺口预估时长：优先用能力盘点当前目标岗位的真实计划总时长，缺失时回落到雷达首位估算 */
   const gapHours = Math.round(
     (careerPlan?.gaps?.length ?? 0) > 0 ? careerPlan?.totalHours ?? 0 : radarTop[0]?.gapHours ?? 0
@@ -205,7 +220,7 @@ export function useCareerScreen() {
    * → enrollJobGaps 写入今日任务。这条动线是「职业 → 学习」的唯一闭环，失败要明确提示。
    */
   const handleEnrollGaps = useCallback(async () => {
-    if (gapEnrolling) return;
+    if (gapEnrolling || enrollingRef.current) return;
     if (!token) {
       router.push("/login" as never);
       return;
@@ -217,6 +232,7 @@ export function useCareerScreen() {
       showToast("暂无可以补齐的岗位差距，先去岗位雷达看看", "info");
       return;
     }
+    enrollingRef.current = true;
     setGapEnrolling(true);
     try {
       const plan = await fetchJobPlan(target.jobId);
@@ -233,6 +249,7 @@ export function useCareerScreen() {
       haptics.error();
       showToast(friendlyError(e, "生成学习任务失败"), "error");
     } finally {
+      enrollingRef.current = false;
       setGapEnrolling(false);
     }
   }, [gapEnrolling, token, radarTop, showToast, loadCareer]);
@@ -247,22 +264,28 @@ export function useCareerScreen() {
       router.push("/login" as never);
       return;
     }
+    if (profileEmpty) {
+      showToast("先在简历页补 3–5 项技能，系统才能按岗位计算优势与缺口", "info");
+      router.push("/resume" as never);
+      return;
+    }
     if (gapCount === 0) {
       showToast("技能画像里暂时没有缺口，先去今日任务继续学习", "info");
       router.push("/tasks" as never);
       return;
     }
     void handleEnrollGaps();
-  }, [gapEnrolling, token, gapCount, showToast, handleEnrollGaps]);
+  }, [gapEnrolling, token, profileEmpty, gapCount, showToast, handleEnrollGaps]);
 
   /** 单个技能加入今日计划：能力盘点里每行都能独立补齐，不强迫整批生成。 */
   const handleEnrollGap = useCallback(
     async (gap: SkillGapItem, key: string) => {
-      if (enrollingKey) return;
+      if (enrollingRef.current) return;
       if (!token) {
         router.push("/login" as never);
         return;
       }
+      enrollingRef.current = true;
       setEnrollingKey(key);
       try {
         const created = await enrollJobGaps([gap]);
@@ -277,16 +300,17 @@ export function useCareerScreen() {
         haptics.error();
         showToast(friendlyError(e, "加入学习计划失败"), "error");
       } finally {
+        enrollingRef.current = false;
         setEnrollingKey(null);
       }
     },
-    [enrollingKey, token, showToast]
+    [token, showToast]
   );
 
   /** 按模块加入：一个阶段内所有可编排技能一次写进今日计划。 */
   const handleEnrollModule = useCallback(
     async (module: CareerCapabilityModule) => {
-      if (enrollingKey) return;
+      if (enrollingRef.current) return;
       if (!token) {
         router.push("/login" as never);
         return;
@@ -296,6 +320,7 @@ export function useCareerScreen() {
         showToast("这个模块暂无可加入的学习内容", "info");
         return;
       }
+      enrollingRef.current = true;
       setEnrollingKey(module.key);
       try {
         const created = await enrollJobGaps(gaps);
@@ -310,10 +335,11 @@ export function useCareerScreen() {
         haptics.error();
         showToast(friendlyError(e, "加入学习计划失败"), "error");
       } finally {
+        enrollingRef.current = false;
         setEnrollingKey(null);
       }
     },
-    [enrollingKey, token, showToast]
+    [token, showToast]
   );
 
   const handleGoTasks = useCallback(() => router.push("/tasks" as never), []);
@@ -352,6 +378,7 @@ export function useCareerScreen() {
     handleGoTasks,
     handleOpenTargetJob,
     gapCount,
+    profileEmpty,
     gapMeta,
     gapEnrolling,
     handleGenerateGaps,

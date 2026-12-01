@@ -183,7 +183,12 @@ export interface CareerLogItem {
 /** 能力盘点中的一条技能：当前画像等级 + 岗位缺口计划 */
 export interface CareerCapabilitySkill {
   key: string;
+  /** 服务端原始技能名（写入任务时保持原样） */
   skill: string;
+  /** 展示名：Git / SQL / TypeScript 等按技术常用写法展示 */
+  displayName: string;
+  /** 技能分类原始 key（frontend / ops / data …） */
+  category: string;
   /** 画像里没有该技能时为 null（UI 显示「未掌握」） */
   currentLevel: number | null;
   targetLevel: number;
@@ -211,6 +216,71 @@ export interface CareerStrength {
 const skillKey = (name: string) => name.trim().toLowerCase();
 
 /**
+ * 技能展示名：服务端 taxonomy 统一存小写，直接渲染会显得粗糙。
+ * 这里只做“已知技术名的标准写法 + 全小写单词首字母大写”，不改变写库值。
+ */
+const SKILL_DISPLAY_NAMES: Record<string, string> = {
+  html: "HTML",
+  css: "CSS",
+  javascript: "JavaScript",
+  typescript: "TypeScript",
+  react: "React",
+  vue: "Vue",
+  angular: "Angular",
+  "node.js": "Node.js",
+  nodejs: "Node.js",
+  node: "Node.js",
+  git: "Git",
+  sql: "SQL",
+  mysql: "MySQL",
+  postgresql: "PostgreSQL",
+  redis: "Redis",
+  python: "Python",
+  java: "Java",
+  go: "Go",
+  php: "PHP",
+  docker: "Docker",
+  k8s: "K8s",
+  kubernetes: "Kubernetes",
+  linux: "Linux",
+  nginx: "Nginx",
+  shell: "Shell",
+  cicd: "CI/CD",
+  cloud: "云服务",
+  networking: "网络",
+  security: "安全",
+};
+
+export function formatSkillName(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) return name;
+  const mapped = SKILL_DISPLAY_NAMES[trimmed.toLowerCase()];
+  if (mapped) return mapped;
+  // 仅对全小写纯英文做首字母大写；已是混合大小写 / 中文的名称保持原样
+  if (/^[a-z]+$/.test(trimmed)) return trimmed[0].toUpperCase() + trimmed.slice(1);
+  return trimmed;
+}
+
+const SKILL_CATEGORY_LABELS: Record<string, string> = {
+  frontend: "前端",
+  backend: "后端",
+  data: "数据",
+  ops: "运维",
+  cloud: "云",
+  network: "网络",
+  security: "安全",
+  soft: "通用",
+  devops: "DevOps",
+  mobile: "移动端",
+};
+
+export function skillCategoryLabel(category: string | null | undefined): string {
+  const key = (category ?? "").trim().toLowerCase();
+  if (!key) return "";
+  return SKILL_CATEGORY_LABELS[key] ?? category ?? "";
+}
+
+/**
  * 岗位学习计划 → 模块化能力盘点。
  * 模块顺序严格沿用服务端 plan.phases 的学习顺序；技能等级按规范化名称匹配用户画像。
  */
@@ -219,7 +289,7 @@ export function buildCapabilityModules(
   skills: UserSkillView[]
 ): CareerCapabilityModule[] {
   if (!plan) return [];
-  const levelByName = new Map(skills.map((skill) => [skillKey(skill.name), skill.level]));
+  const profileByName = new Map(skills.map((skill) => [skillKey(skill.name), skill]));
   return plan.phases
     .filter((phase) => phase.skills.length > 0)
     .map((phase, index) => {
@@ -228,16 +298,21 @@ export function buildCapabilityModules(
         key: moduleKey,
         title: phase.phaseTitle?.trim() || "其他学习内容",
         hours: Math.max(0, phase.hours),
-        skills: phase.skills.map((gap) => ({
-          key: moduleKey + ":" + gap.skill,
-          skill: gap.skill,
-          currentLevel: levelByName.get(skillKey(gap.skill)) ?? null,
-          targetLevel: SKILL_GAP_LEVEL,
-          hours: gap.estimateHours,
-          topicTitle: gap.topicTitle,
-          enrollable: gap.enrollable,
-          gap,
-        })),
+        skills: phase.skills.map((gap) => {
+          const profile = profileByName.get(skillKey(gap.skill));
+          return {
+            key: moduleKey + ":" + gap.skill,
+            skill: gap.skill,
+            displayName: formatSkillName(gap.skill),
+            category: profile?.category ?? "",
+            currentLevel: profile?.level ?? null,
+            targetLevel: SKILL_GAP_LEVEL,
+            hours: gap.estimateHours,
+            topicTitle: gap.topicTitle,
+            enrollable: gap.enrollable,
+            gap,
+          };
+        }),
       };
     });
 }
@@ -260,18 +335,30 @@ export function rankCapabilityJobs(top: RadarJobLite[], limit = CAPABILITY_PLAN_
 export function pickCapabilityJob(top: RadarJobLite[], limit = CAPABILITY_PLAN_SCAN_LIMIT): RadarJobLite | null {
   return rankCapabilityJobs(top, limit)[0] ?? null;
 }
-/** 优势技能：画像里达到 Lv3 的技能，按等级降序、同级按名称，最多 6 条。 */
-export function buildCareerStrengths(skills: UserSkillView[]): CareerStrength[] {
+/**
+ * 优势技能：画像里达到 Lv3 的技能，按等级降序、同级按名称，最多 6 条。
+ *
+ * 传 `relevantSkills` 时只保留目标岗位要求过的技能：能力盘点是「针对这个岗位」的优势，
+ * 不是通用技能墙。岗位有结构化技能数据但用户没有命中时返回空数组，由 UI 如实提示。
+ */
+export function buildCareerStrengths(
+  skills: UserSkillView[],
+  relevantSkills?: readonly string[]
+): CareerStrength[] {
+  const relevant = relevantSkills ? new Set(relevantSkills.map(skillKey)) : null;
   return skills
-    .filter((skill) => skill.level >= SKILL_GAP_LEVEL)
+    .filter((skill) => skill.level >= SKILL_GAP_LEVEL && (!relevant || relevant.has(skillKey(skill.name))))
     .slice()
     .sort((a, b) => (b.level !== a.level ? b.level - a.level : a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     .slice(0, 6)
-    .map((skill) => ({
-      key: String(skill.id),
-      label: skill.name,
-      detail: "Lv" + skill.level + (skill.category ? " · " + skill.category : ""),
-    }));
+    .map((skill) => {
+      const category = skillCategoryLabel(skill.category);
+      return {
+        key: String(skill.id),
+        label: formatSkillName(skill.name),
+        detail: "Lv" + skill.level + (category ? " · " + category : ""),
+      };
+    });
 }
 
 /* ================= 既有纯函数（保持原行为，单测锁定） ================= */

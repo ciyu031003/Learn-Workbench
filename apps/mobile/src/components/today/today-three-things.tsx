@@ -1,10 +1,7 @@
 import { useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import Animated, { FadeInDown } from "react-native-reanimated";
 import { Icon, ICON_SIZE } from "@/components/ui/icon";
 import { haptics } from "@/lib/haptics";
-import { DURATION } from "@/lib/motion";
-import { staggerDelay } from "@/lib/stagger";
 import { useTheme } from "@/theme";
 import { radius, shadows, spacing, typography, type ThemeColors } from "@/theme/tokens";
 import { taskTypeLabels } from "@learn-workbench/shared/labels";
@@ -26,7 +23,6 @@ export function TodayThreeThings({
   todayDone,
   total,
   pendingHabits,
-  reduced,
   onToggleTask,
   fireBurst,
   maybeCelebratePlan,
@@ -36,7 +32,6 @@ export function TodayThreeThings({
   todayDone: number;
   total?: number;
   pendingHabits: number;
-  reduced: boolean;
   onToggleTask: (id: number) => void;
   fireBurst: (kicker: string, title: string, subtitle?: string) => void;
   maybeCelebratePlan: (tasksDone: number, habitsPending: number) => void;
@@ -85,7 +80,7 @@ export function TodayThreeThings({
               (taskTypeLabels[task.taskType] ?? task.taskType) +
               (task.focusMinutes > 0 ? " · " + task.focusMinutes + " 分钟" : "");
             return (
-              <Animated.View key={task.id} entering={reduced ? undefined : FadeInDown.duration(DURATION.base).delay(staggerDelay(i))}>
+              <View key={task.id}>
                 <Pressable
                   hitSlop={2}
                   onPress={() => {
@@ -117,7 +112,7 @@ export function TodayThreeThings({
                     </View>
                   </View>
                 </Pressable>
-              </Animated.View>
+              </View>
             );
           })}
           <View style={styles.foot}>

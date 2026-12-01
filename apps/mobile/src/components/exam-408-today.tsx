@@ -13,9 +13,12 @@ import {
   typography,
   type ThemeColors,
 } from "@/theme/tokens";
-import type { Exam408CardStatsBoard } from "@/lib/exam-408-cards";
-
-const DAILY_CARD_GOAL = 10;
+import {
+  EXAM408_DAILY_CARD_GOAL,
+  formatAccuracy,
+  resolveExam408TodayCopy,
+  type Exam408CardStatsBoard,
+} from "@/lib/exam-408-cards";
 
 /**
  * 408 专区 · 今日冲刺卡。
@@ -39,27 +42,27 @@ export function Exam408TodayCard({
   const fresh = board?.totals.newCount ?? 0;
   const accuracy = board?.today.accuracy;
   const streak = board?.streak ?? 0;
-  const goalPercent = Math.min(1, done / DAILY_CARD_GOAL);
-  const reached = done >= DAILY_CARD_GOAL;
-  const title = reached
-    ? "今日目标已达成"
-    : done > 0
-      ? "已刷 " + done + " 张，再推一把"
-      : "今天先刷 10 张";
-  const meta = loading
-    ? "正在读取今日进度…"
-    : board
-      ? "到期 " + due + " 张 · 新卡 " + fresh + " 张"
-      : "登录后记录每日刷卡进度";
-  const cta = due > 0 ? "复习 " + due + " 张到期卡" : fresh > 0 ? "刷 " + fresh + " 张新卡" : "再巩固 10 张";
+  const goalPercent = Math.min(1, done / EXAM408_DAILY_CARD_GOAL);
+  const { reached, title, meta, cta } = resolveExam408TodayCopy({
+    hasBoard: Boolean(board),
+    loading,
+    done,
+    due,
+    fresh,
+  });
 
   return (
     <View style={styles.card}>
       <View pointerEvents="none" style={styles.glow} />
       <View style={styles.top}>
-        <RingProgress size={58} strokeWidth={7} progress={goalPercent}>
-          <Text style={[styles.ringValue, tabularNums]}>{done}</Text>
-          <Text style={styles.ringUnit}>/{DAILY_CARD_GOAL} 张</Text>
+        <RingProgress
+          size={62}
+          strokeWidth={7}
+          progress={goalPercent}
+          color={reached ? colors.success : undefined}
+        >
+          <Text maxFontSizeMultiplier={1.25} style={[styles.ringValue, tabularNums]}>{done}</Text>
+          <Text maxFontSizeMultiplier={1.25} style={styles.ringUnit}>/{EXAM408_DAILY_CARD_GOAL} 张</Text>
         </RingProgress>
         <View style={styles.copy}>
           <Text style={styles.kicker}>DAILY 408</Text>
@@ -79,8 +82,8 @@ export function Exam408TodayCard({
       </View>
 
       <View style={styles.metricRow}>
-        <Metric label="今日" value={done + "/" + DAILY_CARD_GOAL} styles={styles} />
-        <Metric label="正确率" value={accuracy === null || accuracy === undefined ? "—" : Math.round(accuracy * 100) + "%"} styles={styles} />
+        <Metric label="今日" value={done + "/" + EXAM408_DAILY_CARD_GOAL} styles={styles} />
+        <Metric label="正确率" value={formatAccuracy(accuracy ?? null)} styles={styles} />
         <Metric label="连续" value={streak + "天"} styles={styles} />
       </View>
 

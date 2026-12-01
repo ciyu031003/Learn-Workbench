@@ -22,11 +22,14 @@ export function CareerGapBars({
   bars,
   count,
   enrolling,
+  profileEmpty,
   onGenerate,
 }: {
   bars: CareerGapBar[];
   count: number;
   enrolling: boolean;
+  /** 技能画像为空：CTA 应去简历页补技能，而不是去今日任务 */
+  profileEmpty: boolean;
   onGenerate: () => void;
 }) {
   const { colors } = useTheme();
@@ -37,12 +40,22 @@ export function CareerGapBars({
    * 而不是留一个按不动的死按钮（hook 里对应 toast + 跳 /tasks 的兜底分支）。
    */
   const canGenerate = count > 0;
-  const ctaLabel = enrolling ? "正在生成…" : canGenerate ? "把 " + count + " 个缺口生成学习任务" : "去今日任务继续学习";
+  const ctaLabel = enrolling
+    ? "正在生成…"
+    : profileEmpty
+      ? "去完善技能画像"
+      : canGenerate
+        ? "把 " + count + " 个缺口生成学习任务"
+        : "去今日任务继续学习";
 
   return (
     <View>
       {bars.length === 0 ? (
-        <Text style={styles.gapEmpty}>技能画像里还没有低于 Lv3 的技能 · 先去简历页补技能</Text>
+        <Text style={styles.gapEmpty}>
+          {profileEmpty
+            ? "还没有技能画像 · 先在简历页添加 3–5 项技能，系统才能按岗位定位优势与缺口"
+            : "技能画像里还没有低于 Lv3 的技能 · 可以继续从题库保持手感"}
+        </Text>
       ) : (
         bars.map((bar) => {
           const width: `${number}%` = `${Math.round(Math.max(0, Math.min(1, bar.ratio)) * 100)}%`;
@@ -76,13 +89,13 @@ export function CareerGapBars({
         style={[styles.gapCta, enrolling && styles.gapCtaDisabled]}
         accessibilityRole="button"
         accessibilityState={{ disabled: enrolling, busy: enrolling }}
-        accessibilityLabel={enrolling ? "正在把技能缺口生成学习任务" : canGenerate ? "把 " + count + " 个技能缺口生成学习任务" : "去今日任务继续学习"}
+        accessibilityLabel={enrolling ? "正在把技能缺口生成学习任务" : profileEmpty ? "去简历页完善技能画像" : canGenerate ? "把 " + count + " 个技能缺口生成学习任务" : "去今日任务继续学习"}
       >
         {enrolling ? (
           <ActivityIndicator size="small" color={colors.primary} />
         ) : (
           <Icon
-            name={canGenerate ? "sparkle" : "list"}
+            name={profileEmpty ? "me" : canGenerate ? "sparkle" : "list"}
             size={ICON_SIZE.sm}
             weight="bold"
             color={colors.primary}

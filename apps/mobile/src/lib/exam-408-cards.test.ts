@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   EMPTY_CARD_STATS,
   EMPTY_RATING_OUTBOX,
+  EXAM408_DAILY_CARD_GOAL,
+  resolveExam408TodayCopy,
   applyLocalRatingStats,
   canSubmitRating,
   cardProgress,
@@ -740,5 +742,40 @@ describe("nextFlipState（详情页复用刷卡翻面状态机）", () => {
     expect(nextFlipState(flipped)).toBe(true);
     flipped = nextFlipState(flipped);
     expect(nextFlipState(flipped)).toBe(false);
+  });
+});
+describe("408 今日冲刺卡文案决策", () => {
+  it("没有统计数据时给低门槛入口，不冒充 0% 正确率", () => {
+    const copy = resolveExam408TodayCopy({ hasBoard: false, loading: false, done: 0, due: 0, fresh: 0 });
+    expect(copy).toMatchObject({ reached: false, title: "今天先刷 10 张", cta: "开始刷 10 张" });
+    expect(copy.meta).toBe("登录后记录每日刷卡进度");
+  });
+
+  it("有到期卡优先复习，其次新卡", () => {
+    expect(
+      resolveExam408TodayCopy({ hasBoard: true, loading: false, done: 3, due: 7, fresh: 20 }).cta
+    ).toBe("复习 7 张到期卡");
+    expect(
+      resolveExam408TodayCopy({ hasBoard: true, loading: false, done: 3, due: 0, fresh: 20 }).cta
+    ).toBe("刷 20 张新卡");
+  });
+
+  it("达到 10 张日目标后标题切换为达成，但仍保留到期入口", () => {
+    const copy = resolveExam408TodayCopy({
+      hasBoard: true,
+      loading: false,
+      done: EXAM408_DAILY_CARD_GOAL,
+      due: 4,
+      fresh: 0,
+    });
+    expect(copy.reached).toBe(true);
+    expect(copy.title).toBe("今日目标已达成");
+    expect(copy.cta).toBe("复习 4 张到期卡");
+  });
+
+  it("加载中显示读取提示", () => {
+    expect(
+      resolveExam408TodayCopy({ hasBoard: true, loading: true, done: 0, due: 0, fresh: 0 }).meta
+    ).toBe("正在读取今日进度…");
   });
 });
