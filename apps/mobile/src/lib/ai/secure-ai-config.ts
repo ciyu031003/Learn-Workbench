@@ -1,4 +1,5 @@
 import * as SecureStore from "expo-secure-store";
+import { useAppStore } from "@/store/app-store";
 
 /**
  * AI 服务配置 · 只存在本机安全存储。
@@ -10,9 +11,31 @@ import * as SecureStore from "expo-secure-store";
  * - 图片只在用户主动识别时，从设备直接发往用户填写的第三方 AI 服务。
  */
 
-const KEY_API = "lw.ai.apiKey";
-const KEY_BASE = "lw.ai.baseUrl";
-const KEY_MODEL = "lw.ai.model";
+/**
+ * SecureStore 的 key 只允许字母/数字/._-，不能直接存用户名。
+ * 这里用 FNV-1a 做一个稳定短标识，按登录账号分桶，避免换号后看到上一个人的密钥。
+ */
+function accountTag(): string {
+  const raw = (useAppStore.getState().username ?? "").trim() || "anonymous";
+  let hash = 2166136261;
+  for (let i = 0; i < raw.length; i += 1) {
+    hash ^= raw.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16);
+}
+
+function keys() {
+  const tag = accountTag();
+  return {
+    api: `lw.ai.v2.${tag}.apiKey`,
+    base: `lw.ai.v2.${tag}.baseUrl`,
+    model: `lw.ai.v2.${tag}.model`,
+    legacyApi: "lw.ai.apiKey",
+    legacyBase: "lw.ai.baseUrl",
+    legacyModel: "lw.ai.model",
+  };
+}
 
 export const DEFAULT_AI_BASE_URL = "https://api.openai.com/v1";
 export const DEFAULT_AI_MODEL = "gpt-4.1-mini";
@@ -37,8 +60,34 @@ async function safeGet(key: string): Promise<string> {
   }
 }
 
+async function migrateLegacyKeyOnce(): Promise<void> {
+  const k = keys();
+  const [scopedApi, scopedBase, scopedModel, legacyApi, legacyBase, legacyModel] = await Promise.all([
+    safeGet(k.api),
+    safeGet(k.base),
+    safeGet(k.model),
+    safeGet(k.legacyApi),
+    safeGet(k.legacyBase),
+    safeGet(k.legacyModel),
+  ]);
+  if (!legacyApi && !legacyBase && !legacyModel) return;
+  try {
+    // 旧版是全局配置；首次读取时整套复制到当前账号，再删除旧 Key，避免自定义 Base URL / 模型丢失。
+    if (!scopedApi && legacyApi) await SecureStore.setItemAsync(k.api, legacyApi);
+    if (!scopedBase && legacyBase) await SecureStore.setItemAsync(k.base, legacyBase);
+    if (!scopedModel && legacyModel) await SecureStore.setItemAsync(k.model, legacyModel);
+    if (legacyApi) await SecureStore.deleteItemAsync(k.legacyApi).catch(() => {});
+    if (legacyBase) await SecureStore.deleteItemAsync(k.legacyBase).catch(() => {});
+    if (legacyModel) await SecureStore.deleteItemAsync(k.legacyModel).catch(() => {});
+  } catch {
+    // 迁移失败不阻断读取；下次再试
+  }
+}
+
 export async function loadAiStatus(): Promise<AiStatus> {
-  const [apiKey, baseUrl, model] = await Promise.all([safeGet(KEY_API), safeGet(KEY_BASE), safeGet(KEY_MODEL)]);
+  await migrateLegacyKeyOnce();
+  const k = keys();
+  const [apiKey, baseUrl, model] = await Promise.all([safeGet(k.api), safeGet(k.base), safeGet(k.model)]);
   return {
     hasKey: apiKey.length > 0,
     baseUrl: baseUrl || DEFAULT_AI_BASE_URL,
@@ -49,21 +98,24 @@ export async function loadAiStatus(): Promise<AiStatus> {
 export async function loadAiConfig(): Promise<AiConfig | null> {
   const status = await loadAiStatus();
   if (!status.hasKey) return null;
-  return { apiKey: await safeGet(KEY_API), baseUrl: status.baseUrl, model: status.model };
+  return { apiKey: await safeGet(keys().api), baseUrl: status.baseUrl, model: status.model };
 }
 
 export async function saveAiConfig(input: { baseUrl: string; model: string; apiKey?: string }): Promise<void> {
   const baseUrl = input.baseUrl.trim() || DEFAULT_AI_BASE_URL;
   const model = input.model.trim() || DEFAULT_AI_MODEL;
-  await SecureStore.setItemAsync(KEY_BASE, baseUrl);
-  await SecureStore.setItemAsync(KEY_MODEL, model);
+  const k = keys();
+  await SecureStore.setItemAsync(k.base, baseUrl);
+  await SecureStore.setItemAsync(k.model, model);
   if (input.apiKey !== undefined && input.apiKey.trim().length > 0) {
-    await SecureStore.setItemAsync(KEY_API, input.apiKey.trim());
+    await SecureStore.setItemAsync(k.api, input.apiKey.trim());
   }
 }
 
 export async function clearAiKey(): Promise<void> {
-  await SecureStore.deleteItemAsync(KEY_API).catch(() => {});
+  const k = keys();
+  await SecureStore.deleteItemAsync(k.api).catch(() => {});
+  await SecureStore.deleteItemAsync(k.legacyApi).catch(() => {});
 }
 
 export type AiScanKind = "sleep" | "meal";

@@ -87,8 +87,8 @@ export default function AiSettingsScreen() {
         <V15Header
           p={p}
           kicker="AI · LOCAL KEY"
-          title="AI 识图"
-          subtitle="拍照识别睡眠与饮食 · 密钥只存本机"
+          title="API 接入"
+          subtitle="AI 识图 · 密钥只存本机"
           onBack={goBack}
           actions={<V15IconButton p={p} icon="close" label="关闭" onPress={goBack} size={16} weight="bold" />}
         />

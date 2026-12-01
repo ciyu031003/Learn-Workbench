@@ -867,8 +867,8 @@ export default function SettingsScreen() {
           <SettingsRow
             icon="sparkles-outline"
             iconColor={colors.primary}
-            title="AI 识图"
-            subtitle="密钥仅存本机 · 不上传云端"
+            title="API 接入"
+            subtitle="AI 识图 · 密钥仅存本机"
             value={aiReady ? "已配置" : "未配置"}
             valueColor={aiReady ? colors.success : colors.textMuted}
             showChevron
@@ -876,7 +876,7 @@ export default function SettingsScreen() {
               haptics.light();
               router.push("/ai-settings" as never);
             }}
-            accessibilityLabel="AI 识图设置，密钥仅保存在本机"
+            accessibilityLabel="API 接入设置，密钥仅保存在本机"
           />
           <SettingsRow
             icon="information-circle-outline"
