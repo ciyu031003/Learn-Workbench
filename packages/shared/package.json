@@ -17,7 +17,8 @@
     "./focus-scenes": "./src/focus-scenes.ts",
     "./domains": "./src/domains/index.ts",
     "./sync": "./src/sync.ts",
-    "./health-rules": "./src/health-rules.ts"
+    "./health-rules": "./src/health-rules.ts",
+    "./ai-providers": "./src/ai/providers.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

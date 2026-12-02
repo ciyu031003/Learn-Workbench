@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BlurView } from "expo-blur";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -19,6 +20,7 @@ import { useReducedMotion } from "@/lib/motion";
 import { useTheme } from "@/theme";
 import { isMotionActive } from "@/theme/motion";
 import { radius, shadows, spacing, tabularNums, typography, type ThemeColors } from "@/theme/tokens";
+import { resolveJobDeckCardSize } from "./job-deck-layout";
 
 /**
  * 岗位卡组（对齐 demo「职业 · 岗位卡片」）。
@@ -32,8 +34,6 @@ import { radius, shadows, spacing, tabularNums, typography, type ThemeColors } f
  * - 左右切换按钮放在卡片下方并留出 26pt 间距，不贴着卡边。
  */
 
-const CARD_MAX_W = 380;
-const CARD_HEIGHT_RATIO = 0.6;
 const SWIPE_RATIO = 0.22;
 const SWIPE_VELOCITY = 720;
 
@@ -58,20 +58,26 @@ export function JobDeck({
   const styles = useMemo(() => makeStyles(colors, dark), [colors, dark]);
   const blurTarget = useBlurTarget();
   const { width: winW, height: winH } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
   const active = isMotionActive(reduced);
-
-  const cardW = Math.min(winW - 56, CARD_MAX_W);
 
   const [index, setIndex] = useState(0);
   const [swapping, setSwapping] = useState(false);
   const safeIndex = jobs.length === 0 ? 0 : Math.min(index, jobs.length - 1);
   const job = jobs[safeIndex];
   const hasDetail = Boolean(job?.description || job?.requirements);
-  /** 有描述时用长卡；纯摘要岗位保持紧凑，避免卡内出现大块空白 */
-  const cardH = hasDetail
-    ? Math.min(Math.max(Math.round(winH * CARD_HEIGHT_RATIO), 480), 560)
-    : Math.min(Math.max(Math.round(winH * 0.46), 360), 420);
+  /**
+   * 尺寸统一走纯函数：旧版固定 480–560 高，内容多时「一键投递」会被 overflow:hidden
+   * 裁掉底部；新版按屏高预算给高度，并把按钮移到固定底栏。
+   */
+  const { width: cardW, height: cardH } = resolveJobDeckCardSize({
+    windowWidth: winW,
+    windowHeight: winH,
+    safeTop: insets.top,
+    safeBottom: insets.bottom,
+    hasDetail,
+  });
 
   const dx = useSharedValue(0);
   const blur = useSharedValue(0);
@@ -177,115 +183,127 @@ export function JobDeck({
             <View pointerEvents="none" style={styles.cardGlow} />
             <View pointerEvents="none" style={styles.cardOrbit} />
 
-            <View style={styles.topRow}>
-              <View style={styles.avatar}>
-                <Text style={styles.avatarText}>{job.company.slice(0, 1)}</Text>
-              </View>
-              <View style={styles.companyBox}>
-                <Text style={styles.company} numberOfLines={1}>
-                  {job.company}
-                </Text>
-                <Text style={styles.city} numberOfLines={1}>
-                  {meta.join(" · ")}
-                </Text>
-              </View>
-              <Pressable
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel={job.isFav ? "取消收藏" : "收藏岗位"}
-                onPress={() => {
-                  haptics.soft();
-                  onToggleFavorite(job);
-                }}
-                style={styles.favBtn}
-              >
-                <Icon name="star" size={20} weight={job.isFav ? "fill" : "regular"} color={job.isFav ? colors.accent : colors.textMuted} />
-              </Pressable>
-            </View>
-
-            <Text style={styles.title} numberOfLines={2}>
-              {job.title}
-            </Text>
-
-            <View style={styles.salaryRow}>
-              <Text style={[styles.salary, tabularNums]}>{salary}</Text>
-              <View style={styles.countChip}>
-                <Text style={styles.countText}>
-                  {safeIndex + 1} / {jobs.length}
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.chipsWrap}>
-              {job.tags.slice(0, 4).map((tag) => (
-                <View key={tag} style={styles.chip}>
-                  <Text style={styles.chipText} numberOfLines={1}>
-                    {tag}
+            {/* 内容区独立滚动；投递按钮固定在底栏，小屏 / 长描述都不会再被卡片圆角裁切 */}
+            <ScrollView
+              style={styles.cardScroll}
+              contentContainerStyle={styles.cardScrollContent}
+              showsVerticalScrollIndicator={false}
+              bounces={false}
+              overScrollMode="never"
+              directionalLockEnabled
+              nestedScrollEnabled
+            >
+              <View style={styles.topRow}>
+                <View style={styles.avatar}>
+                  <Text style={styles.avatarText}>{job.company.slice(0, 1)}</Text>
+                </View>
+                <View style={styles.companyBox}>
+                  <Text style={styles.company} numberOfLines={1}>
+                    {job.company}
+                  </Text>
+                  <Text style={styles.city} numberOfLines={1}>
+                    {meta.join(" · ")}
                   </Text>
                 </View>
-              ))}
+                <Pressable
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel={job.isFav ? "取消收藏" : "收藏岗位"}
+                  onPress={() => {
+                    haptics.soft();
+                    onToggleFavorite(job);
+                  }}
+                  style={styles.favBtn}
+                >
+                  <Icon name="star" size={20} weight={job.isFav ? "fill" : "regular"} color={job.isFav ? colors.accent : colors.textMuted} />
+                </Pressable>
+              </View>
+
+              <Text style={styles.title} numberOfLines={2}>
+                {job.title}
+              </Text>
+
+              <View style={styles.salaryRow}>
+                <Text style={[styles.salary, tabularNums]}>{salary}</Text>
+                <View style={styles.countChip}>
+                  <Text style={styles.countText}>
+                    {safeIndex + 1} / {jobs.length}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.chipsWrap}>
+                {job.tags.slice(0, 4).map((tag) => (
+                  <View key={tag} style={styles.chip}>
+                    <Text style={styles.chipText} numberOfLines={1}>
+                      {tag}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+
+              {/* 职位描述 / 任职要求：长卡内直接可读，避免每次都要跳详情 */}
+              {job.description ? (
+                <View style={styles.jobSection}>
+                  <Text style={styles.jobSectionTitle}>职位描述</Text>
+                  <Text style={styles.jobSectionText} numberOfLines={4}>
+                    {job.description}
+                  </Text>
+                </View>
+              ) : null}
+              {job.requirements ? (
+                <View style={styles.jobSection}>
+                  <Text style={styles.jobSectionTitle}>任职要求</Text>
+                  <Text style={styles.jobSectionText} numberOfLines={4}>
+                    {job.requirements}
+                  </Text>
+                </View>
+              ) : null}
+              {!job.description && !job.requirements ? (
+                <View style={styles.jobSection}>
+                  <Text style={styles.jobSectionTitle}>职位描述</Text>
+                  <Text style={styles.jobSectionPlaceholder} numberOfLines={2}>
+                    该岗位暂未提供完整描述，可打开详情查看原始页面。
+                  </Text>
+                </View>
+              ) : null}
+
+              <View style={styles.infoBlock}>
+                <InfoRow label="城市 / 经验" value={((job.city ?? "") + (job.district ?? "") || "不限") + " · " + (job.experience || "经验不限")} />
+                <InfoRow label="学历 / 来源" value={(job.education || "学历不限") + " · " + sourceLabel(job.source)} />
+              </View>
+
+              <Pressable
+                hitSlop={8}
+                onPress={() => {
+                  haptics.soft();
+                  onOpen(job);
+                }}
+                style={styles.detailLink}
+                accessibilityRole="button"
+                accessibilityLabel="查看岗位详情"
+              >
+                <Text style={styles.detailText}>查看完整岗位详情</Text>
+                <Icon name="chevron" size={14} weight="bold" color={colors.primary} />
+              </Pressable>
+            </ScrollView>
+
+            {/* 固定底栏：唯一主 CTA，始终完整可见 */}
+            <View style={styles.cardFooter}>
+              <Pressable
+                disabled={applyingId === job.id}
+                onPress={() => {
+                  haptics.success();
+                  onApply(job);
+                }}
+                style={({ pressed }) => [styles.applyBtn, pressed && styles.applyPressed]}
+                accessibilityRole="button"
+                accessibilityLabel="一键投递"
+              >
+                <Icon name="check" size={18} weight="bold" color={colors.canvas} />
+                <Text style={styles.applyText}>{applyingId === job.id ? "投递中…" : "一键投递"}</Text>
+              </Pressable>
             </View>
-
-            {/* 职位描述 / 任职要求：长卡内直接可读，避免每次都要跳详情 */}
-            {job.description ? (
-              <View style={styles.jobSection}>
-                <Text style={styles.jobSectionTitle}>职位描述</Text>
-                <Text style={styles.jobSectionText} numberOfLines={3}>
-                  {job.description}
-                </Text>
-              </View>
-            ) : null}
-            {job.requirements ? (
-              <View style={styles.jobSection}>
-                <Text style={styles.jobSectionTitle}>任职要求</Text>
-                <Text style={styles.jobSectionText} numberOfLines={3}>
-                  {job.requirements}
-                </Text>
-              </View>
-            ) : null}
-            {!job.description && !job.requirements ? (
-              <View style={styles.jobSection}>
-                <Text style={styles.jobSectionTitle}>职位描述</Text>
-                <Text style={styles.jobSectionPlaceholder} numberOfLines={2}>
-                  该岗位暂未提供完整描述，可打开详情查看原始页面。
-                </Text>
-              </View>
-            ) : null}
-
-            <View style={styles.infoBlock}>
-              <InfoRow label="城市 / 经验" value={((job.city ?? "") + (job.district ?? "") || "不限") + " · " + (job.experience || "经验不限")} />
-              <InfoRow label="学历 / 来源" value={(job.education || "学历不限") + " · " + sourceLabel(job.source)} />
-            </View>
-
-            <View style={styles.spacer} />
-
-            <Pressable
-              hitSlop={8}
-              onPress={() => {
-                haptics.soft();
-                onOpen(job);
-              }}
-              style={styles.detailLink}
-              accessibilityRole="button"
-              accessibilityLabel="查看岗位详情"
-            >
-              <Text style={styles.detailText}>查看完整岗位详情</Text>
-              <Icon name="chevron" size={14} weight="bold" color={colors.primary} />
-            </Pressable>
-
-            <Pressable
-              disabled={applyingId === job.id}
-              onPress={() => {
-                haptics.success();
-                onApply(job);
-              }}
-              style={({ pressed }) => [styles.applyBtn, pressed && styles.applyPressed]}
-              accessibilityRole="button"
-              accessibilityLabel="一键投递"
-            >
-              <Icon name="check" size={18} weight="bold" color={colors.canvas} />
-              <Text style={styles.applyText}>{applyingId === job.id ? "投递中…" : "一键投递"}</Text>
-            </Pressable>
 
             {/* 高斯模糊过渡层：换卡时盖满整卡，文字永远在完全模糊的一帧切换 */}
             <Animated.View pointerEvents="none" style={[styles.blurLayer, blurStyle]}>
@@ -460,9 +478,10 @@ const makeStyles = (colors: ThemeColors, dark: boolean) =>
     countChip: { marginLeft: "auto", paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: colors.surfaceMuted },
     countText: { ...typography.micro, color: colors.textMeta, ...tabularNums },
     chipsWrap: { flexDirection: "row", flexWrap: "wrap", gap: 6, paddingHorizontal: spacing.lg, marginTop: spacing.md },
+    cardScroll: { flex: 1 },
+    cardScrollContent: { paddingBottom: spacing.xs },
     chip: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: radius.pill, backgroundColor: colors.surfaceMuted, maxWidth: "48%" },
     chipText: { ...typography.micro, fontWeight: "600", color: colors.textSecondary },
-    spacer: { flex: 1 },
     jobSection: {
       marginTop: spacing.sm,
       marginHorizontal: spacing.lg,
@@ -485,11 +504,17 @@ const makeStyles = (colors: ThemeColors, dark: boolean) =>
     infoRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.md, minHeight: 25 },
     infoLabel: { ...typography.meta, color: colors.textMuted },
     infoValue: { ...typography.caption, fontWeight: "700", color: colors.text, flexShrink: 1, textAlign: "right" },
-    detailLink: { flexDirection: "row", alignItems: "center", gap: 2, paddingHorizontal: spacing.lg, paddingVertical: 4 },
+    detailLink: { flexDirection: "row", alignItems: "center", gap: 2, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
     detailText: { ...typography.caption, fontWeight: "600", color: colors.primary },
+    cardFooter: {
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.sm,
+      paddingBottom: spacing.lg,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+      backgroundColor: "transparent",
+    },
     applyBtn: {
-      margin: spacing.lg,
-      marginTop: spacing.sm,
       minHeight: 50,
       borderRadius: radius.control,
       backgroundColor: colors.primary,

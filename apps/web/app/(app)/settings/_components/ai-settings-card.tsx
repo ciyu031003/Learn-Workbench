@@ -2,6 +2,15 @@
 
 import { useCallback, useState, useSyncExternalStore } from "react";
 import { Eye, EyeOff, KeyRound, Save, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
+import {
+  AI_PROVIDER_PRESETS,
+  CUSTOM_AI_PROVIDER_ID,
+  aiModelVisionSupport,
+  aiProviderByBaseUrl,
+  aiProviderById,
+  aiProviderHasModel,
+  defaultAiModelFor,
+} from "@learn-workbench/shared/ai-providers";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -44,7 +53,34 @@ function AiSettingsForm({ scope, status }: { scope?: string | null; status: AiSt
   const [apiKey, setApiKey] = useState("");
   const [showKey, setShowKey] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [providerId, setProviderId] = useState(
+    () => aiProviderByBaseUrl(status.baseUrl)?.id ?? CUSTOM_AI_PROVIDER_ID
+  );
+  const [showCustomUrl, setShowCustomUrl] = useState(
+    () => !aiProviderByBaseUrl(status.baseUrl)
+  );
+  const [showCustomModel, setShowCustomModel] = useState(() => {
+    const matched = aiProviderByBaseUrl(status.baseUrl);
+    if (!matched) return true;
+    return !aiProviderHasModel(matched.id, status.model);
+  });
   const hasKey = status.hasKey;
+  const provider = aiProviderById(providerId);
+  const visionSupport = aiModelVisionSupport(providerId, model);
+
+  const pickProvider = (id: string) => {
+    setProviderId(id);
+    setShowCustomModel(false);
+    const preset = aiProviderById(id);
+    if (!preset || id === CUSTOM_AI_PROVIDER_ID) {
+      setShowCustomUrl(true);
+      setShowCustomModel(true);
+      return;
+    }
+    setShowCustomUrl(false);
+    setBaseUrl(preset.baseUrl);
+    setModel(defaultAiModelFor(id));
+  };
 
   const save = useCallback(() => {
     setBusy(true);
@@ -87,29 +123,109 @@ function AiSettingsForm({ scope, status }: { scope?: string | null; status: AiSt
           </p>
         </div>
 
-        <label className="flex flex-col gap-1.5 text-xs font-semibold text-text-secondary">
-          API Base URL
-          <input
-            value={baseUrl}
-            onChange={(e) => setBaseUrl(e.target.value)}
-            placeholder={DEFAULT_AI_BASE_URL}
-            autoComplete="off"
-            spellCheck={false}
-            className={inputClass}
-          />
-        </label>
+        <div className="flex flex-col gap-2">
+          <p className="text-xs font-semibold text-text-secondary">服务商</p>
+          <div className="flex flex-wrap gap-2">
+            {AI_PROVIDER_PRESETS.map((item) => {
+              const active = item.id === providerId;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => pickProvider(item.id)}
+                  className={
+                    "inline-flex h-8 items-center rounded-full border px-3 text-xs font-medium transition-colors " +
+                    (active
+                      ? "border-primary/40 bg-primary/12 text-primary-strong"
+                      : "border-border text-muted-foreground hover:border-primary/30 hover:text-foreground")
+                  }
+                  aria-pressed={active}
+                >
+                  {item.shortName}
+                </button>
+              );
+            })}
+          </div>
+          {provider?.note ? (
+            <p className="text-[11px] leading-5 text-muted-foreground">{provider.note}</p>
+          ) : null}
+        </div>
 
-        <label className="flex flex-col gap-1.5 text-xs font-semibold text-text-secondary">
-          模型
-          <input
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-            placeholder={DEFAULT_AI_MODEL}
-            autoComplete="off"
-            spellCheck={false}
-            className={inputClass}
-          />
-        </label>
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-text-secondary">API Base URL</p>
+            {provider && providerId !== CUSTOM_AI_PROVIDER_ID ? (
+              <button
+                type="button"
+                onClick={() => setShowCustomUrl((value) => !value)}
+                className="text-[11px] font-medium text-muted-foreground hover:text-foreground"
+              >
+                {showCustomUrl ? "使用预设地址" : "手动修改"}
+              </button>
+            ) : null}
+          </div>
+          {showCustomUrl ? (
+            <input
+              value={baseUrl}
+              onChange={(e) => setBaseUrl(e.target.value)}
+              placeholder={DEFAULT_AI_BASE_URL}
+              autoComplete="off"
+              spellCheck={false}
+              className={inputClass}
+            />
+          ) : (
+            <div className="flex h-10 items-center gap-2 rounded-xl border border-border bg-white/6 px-3">
+              <ShieldCheck className="size-4 shrink-0 text-success" />
+              <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-text-secondary">{baseUrl}</span>
+              <span className="shrink-0 rounded-full bg-success/10 px-2 py-0.5 text-[10px] font-semibold text-success">
+                已自动填充
+              </span>
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-text-secondary">模型</p>
+            {provider && provider.models.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setShowCustomModel((value) => !value)}
+                className="text-[11px] font-medium text-muted-foreground hover:text-foreground"
+              >
+                {showCustomModel ? "使用预设模型" : "自定义模型"}
+              </button>
+            ) : null}
+          </div>
+          {provider && provider.models.length > 0 && !showCustomModel ? (
+            <select
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+              className={inputClass}
+              aria-label="选择模型"
+            >
+              {provider.models.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label} · {item.id}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+              placeholder={DEFAULT_AI_MODEL}
+              autoComplete="off"
+              spellCheck={false}
+              className={inputClass}
+            />
+          )}
+          {visionSupport === false ? (
+            <p className="text-[11px] leading-5 text-accent-strong">
+              当前模型标注为文本模型，AI 识图可能不可用；请改选带“识图”说明的模型。
+            </p>
+          ) : null}
+        </div>
 
         <label className="flex flex-col gap-1.5 text-xs font-semibold text-text-secondary">
           API Key

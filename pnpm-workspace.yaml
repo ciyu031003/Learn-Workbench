@@ -68,4 +68,5 @@ overrides:
   d3-timer: 3.0.1
 
 patchedDependencies:
+  '@react-native-masked-view/masked-view@0.3.2': patches/@react-native-masked-view__masked-view@0.3.2.patch
   phosphor-react-native@3.0.6: patches/phosphor-react-native@3.0.6.patch

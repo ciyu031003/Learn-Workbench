@@ -129,7 +129,9 @@ const FAIL_Y = 14;
 /** 评级后卡片滑出的横向距离 */
 const SLIDE_OUT = 460;
 /** 左右滑切换卡片时：旧卡滑出距离 / 新卡滑入的起始偏移 */
-const SWITCH_OUT = 320;
+const SWITCH_OUT = 240;
+/** 内层卡片跟手最大位移：只做轻微位移，真正的换卡交给淡出 + 模糊 */
+const DRAG_MAX = 26;
 
 export default function Exam408DrillScreen() {
   const { colors, dark } = useTheme();
@@ -290,8 +292,8 @@ export default function Exam408DrillScreen() {
       }
     })
     .onUpdate((event) => {
-      // 卡片跟手；横向位移同时驱动轻微倾斜，形成「翻卡牌」的手感
-      panX.value = event.translationX;
+      // 只让内层卡片轻微跟手：外框固定，拖动超过 26pt 后阻尼收住
+      panX.value = Math.max(-DRAG_MAX, Math.min(DRAG_MAX, event.translationX * 0.22));
     })
     .onEnd((event) => {
       const far = Math.abs(event.translationX) > SWIPE_DISTANCE;
@@ -310,11 +312,10 @@ export default function Exam408DrillScreen() {
         return;
       }
       pendingSwitch.value = target;
-      panX.value = withTiming(-delta * SWITCH_OUT, { duration: 170 }, (done) => {
+      panX.value = withTiming(-delta * SWITCH_OUT, { duration: 160 }, (done) => {
         if (!done) return;
         pendingSwitch.value = -1;
-        // 旧卡已经滑出画面：此刻把模糊拉满，卡片直接回正中；
-        // 换字发生在完全不可辨认的一帧，新卡再从模糊里显影，不会闪。
+        // 旧内层卡滑出固定卡框：模糊拉满遮住空档，换字后再从反方向滑入
         swapBlur.value = 1;
         panX.value = 0;
         flip.value = 0;
@@ -327,9 +328,6 @@ export default function Exam408DrillScreen() {
     opacity: flip.value < 0.5 ? 1 : 0,
     transform: [
       { perspective: 1100 },
-      { scale: interpolate(Math.abs(panX.value), [0, SWITCH_OUT], [1, 0.97], "clamp") },
-      { translateX: panX.value },
-      { rotateZ: interpolate(panX.value, [-SWITCH_OUT, 0, SWITCH_OUT], [-7, 0, 7], "clamp") + "deg" },
       { rotateY: interpolate(flip.value, [0, 1], [0, 180]) + "deg" },
     ],
   }));
@@ -337,12 +335,25 @@ export default function Exam408DrillScreen() {
     opacity: flip.value < 0.5 ? 0 : 1,
     transform: [
       { perspective: 1100 },
-      { scale: interpolate(Math.abs(panX.value), [0, SWITCH_OUT], [1, 0.97], "clamp") },
-      { translateX: panX.value },
-      { rotateZ: interpolate(panX.value, [-SWITCH_OUT, 0, SWITCH_OUT], [-7, 0, 7], "clamp") + "deg" },
       { rotateY: interpolate(flip.value, [0, 1], [180, 360]) + "deg" },
     ],
   }));
+  /**
+   * 内层卡片的换卡动效：外框固定，只有这一层位移 / 倾斜 / 淡出。
+   * 拖动时最大位移由 DRAG_MAX 收住，避免看起来像整张卡被拖走。
+   */
+  const motionStyle = useAnimatedStyle(() => {
+    const distance = Math.abs(panX.value);
+    return {
+      opacity: interpolate(distance, [0, SWITCH_OUT * 0.5, SWITCH_OUT], [1, 0.62, 0], "clamp"),
+      transform: [
+        { translateX: panX.value },
+        { translateY: interpolate(distance, [0, SWITCH_OUT], [0, 4], "clamp") },
+        { rotateZ: interpolate(panX.value, [-SWITCH_OUT, 0, SWITCH_OUT], [-2.2, 0, 2.2], "clamp") + "deg" },
+        { scale: interpolate(distance, [0, SWITCH_OUT], [1, 0.985], "clamp") },
+      ],
+    };
+  });
   // 换卡遮罩只跟 swapBlur 走；拖动本身不产生模糊，避免手势过程中整卡忽明忽暗。
   const blurStyle = useAnimatedStyle(() => ({ opacity: swapBlur.value }));
   /** 评级后整张卡滑出（左滑/淡出/右滑），动画结束再切下一张 */
@@ -680,6 +691,8 @@ export default function Exam408DrillScreen() {
       void clearDrillPointer(subjectKey, scope);
     }
     cardDir.value = direction;
+    // 内层卡片滑出时同步加模糊：固定外框里不会出现「空托盘」硬切
+    swapBlur.value = 1;
     cardSlide.value = withTiming(0, { duration: 220 }, (done) => {
       // 卡片已完整滑出：先拉满模糊，再让 JS 换 index；新卡落位后再显影
       if (done) {
@@ -1025,8 +1038,11 @@ export default function Exam408DrillScreen() {
             <View pointerEvents="none" style={[styles.stackBack, styles.stackBackFar]} />
             <View pointerEvents="none" style={[styles.stackBack, styles.stackBackNear]} />
             <GestureDetector gesture={panGesture}>
-              <Animated.View style={[styles.card, cardSlideStyle]}>
-                {/* 正面：题干（整面可点 → 显示答案） */}
+              {/* 固定外框：圆角、边框、阴影都属于它，换卡时它不动 */}
+              <Animated.View style={styles.card}>
+                <Animated.View style={[styles.cardInner, cardSlideStyle]}>
+                  <Animated.View style={[styles.cardMotion, motionStyle]}>
+                    {/* 正面：题干（整面可点 → 显示答案） */}
                 <Animated.View
                   style={[styles.face, styles.faceFront, frontStyle]}
                   pointerEvents={flipped ? "none" : "auto"}
@@ -1158,9 +1174,9 @@ export default function Exam408DrillScreen() {
                     <ThemedIcon name="eye-off-outline" size={15} color={colors.primary} />
                     <Text style={styles.collapseChipText}>收起</Text>
                   </PressableScale>
-                </Animated.View>
+                  </Animated.View>
 
-                <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.blurLayer, blurStyle]}>
+                  <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.blurLayer, blurStyle]}>
                   {Platform.OS !== "android" || blurTarget ? (
                     <BlurView
                       intensity={40}
@@ -1184,6 +1200,8 @@ export default function Exam408DrillScreen() {
                       { backgroundColor: flipped ? colors.surfaceStrong : "#17364E" },
                     ]}
                   />
+                  </Animated.View>
+                  </Animated.View>
                 </Animated.View>
               </Animated.View>
             </GestureDetector>
@@ -1503,14 +1521,30 @@ const makeStyles = (colors: ThemeColors) =>
       bottom: 0,
       opacity: 0.28,
     },
+    /** 固定外框：换卡时这一层不动，只有内部卡片滑动 */
     card: {
       flex: 1,
       borderRadius: radius.panel,
-      backgroundColor: colors.surfaceStrong,
+      backgroundColor: colors.surfaceMuted,
       borderWidth: StyleSheet.hairlineWidth * 2,
       borderColor: colors.border,
       ...shadows.floating,
       overflow: "hidden",
+      padding: 5,
+    },
+    /** 评级滑出层：只让内部卡片离开，固定外框留在原位 */
+    cardInner: {
+      flex: 1,
+      borderRadius: radius.panel - 5,
+      overflow: "hidden",
+      backgroundColor: colors.surfaceStrong,
+    },
+    /** 拖动 / 换卡层：位移、倾斜、淡出都只作用于这一层 */
+    cardMotion: {
+      flex: 1,
+      borderRadius: radius.panel - 5,
+      overflow: "hidden",
+      backgroundColor: colors.surfaceStrong,
     },
     face: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, overflow: "hidden" },
     /** 正面：整块深海军蓝，边缘与内容同材质（对齐 V12 .memory-front） */

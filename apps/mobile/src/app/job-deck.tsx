@@ -89,7 +89,7 @@ export default function JobDeckScreen() {
   }, [token]);
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top + 6 }]}>
+    <View style={[styles.root, { paddingTop: insets.top + 6, paddingBottom: insets.bottom }]}>
       <View style={styles.header}>
         <Pressable
           hitSlop={10}
@@ -175,7 +175,7 @@ const makeStyles = (colors: ThemeColors) =>
       justifyContent: "center",
       backgroundColor: colors.primarySoft,
     },
-    body: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: spacing.xl, gap: spacing.lg },
+    body: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: spacing.lg, gap: spacing.md },
     hint: { ...typography.meta, color: colors.textMeta, textAlign: "center" },
     center: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.md, paddingHorizontal: spacing.xl },
     errorText: { ...typography.body, color: colors.textMuted, textAlign: "center" },

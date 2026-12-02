@@ -5,7 +5,7 @@
     "apps/mobile/src/app/(tabs)/today.tsx": 1,
     "apps/mobile/src/app/(tabs)/wellness.tsx": 1,
     "apps/mobile/src/app/account-security.tsx": 1,
-    "apps/mobile/src/app/ai-settings.tsx": 2,
+    "apps/mobile/src/app/ai-settings.tsx": 4,
     "apps/mobile/src/app/auth.tsx": 1,
     "apps/mobile/src/app/certificates.tsx": 4,
     "apps/mobile/src/app/domain-manager.tsx": 6,

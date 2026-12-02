@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import { Icon } from "@/components/ui/icon";
 import { V15Button, V15Card, V15Header, V15IconButton, V15Note, V15Scroll, V15Section } from "@/components/v15/v15-ui";
@@ -12,6 +12,15 @@ import {
   saveAiConfig,
 } from "@/lib/ai/secure-ai-config";
 import { haptics } from "@/lib/haptics";
+import {
+  AI_PROVIDER_PRESETS,
+  CUSTOM_AI_PROVIDER_ID,
+  aiModelVisionSupport,
+  aiProviderByBaseUrl,
+  aiProviderById,
+  aiProviderHasModel,
+  defaultAiModelFor,
+} from "@learn-workbench/shared/ai-providers";
 import { typography } from "@/theme/tokens";
 
 /**
@@ -29,12 +38,33 @@ export default function AiSettingsScreen() {
   const [hasKey, setHasKey] = useState(false);
   const [showKey, setShowKey] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [providerId, setProviderId] = useState(CUSTOM_AI_PROVIDER_ID);
+  const [customModel, setCustomModel] = useState(false);
+
+  const provider = aiProviderById(providerId);
+  const visionSupport = aiModelVisionSupport(providerId, model);
+
+  const pickProvider = useCallback((id: string) => {
+    setProviderId(id);
+    setCustomModel(false);
+    const preset = aiProviderById(id);
+    if (!preset || id === CUSTOM_AI_PROVIDER_ID) {
+      setCustomModel(true);
+      return;
+    }
+    setBaseUrl(preset.baseUrl);
+    setModel(defaultAiModelFor(id));
+  }, []);
 
   const load = useCallback(async () => {
     const status = await loadAiStatus();
     setBaseUrl(status.baseUrl);
     setModel(status.model);
     setHasKey(status.hasKey);
+    const matched = aiProviderByBaseUrl(status.baseUrl);
+    setProviderId(matched?.id ?? CUSTOM_AI_PROVIDER_ID);
+    // 旧配置的模型可能不在预设里：此时直接进入「自定义模型」，否则 chip 会没有选中项
+    setCustomModel(!matched || matched.id === CUSTOM_AI_PROVIDER_ID || !aiProviderHasModel(matched.id, status.model));
   }, []);
 
   useEffect(() => {
@@ -121,7 +151,106 @@ export default function AiSettingsScreen() {
 
         <V15Section p={p} title="服务配置" right="OpenAI 兼容接口" />
         <V15Card p={p}>
-          <Text style={[styles.label, { color: p.sub }]}>API Base URL</Text>
+          <View style={styles.providerHead}>
+            <Text style={[styles.label, { color: p.sub, marginBottom: 0 }]}>服务商</Text>
+            <Text style={[styles.autoHint, { color: p.faint }]}>选服务商后自动填 Base URL</Text>
+          </View>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.providerRow}
+            style={styles.providerScroll}
+          >
+            {AI_PROVIDER_PRESETS.map((item) => {
+              const active = item.id === providerId;
+              return (
+                <Pressable
+                  key={item.id}
+                  onPress={() => {
+                    haptics.light();
+                    pickProvider(item.id);
+                  }}
+                  hitSlop={4}
+                  accessibilityRole="button"
+                  accessibilityLabel={"选择服务商 " + item.name}
+                  accessibilityState={{ selected: active }}
+                  style={[
+                    styles.providerChip,
+                    { borderColor: active ? p.ink : p.line, backgroundColor: active ? p.ink : p.card2 },
+                  ]}
+                >
+                  <Text style={[styles.providerChipText, { color: active ? p.card : p.sub }]}>
+                    {item.shortName}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+          {provider?.note ? (
+            <Text style={[styles.providerNote, { color: p.faint }]}>{provider.note}</Text>
+          ) : null}
+
+          <View style={[styles.providerHead, { marginTop: 14 }]}>
+            <Text style={[styles.label, { color: p.sub, marginBottom: 0 }]}>模型</Text>
+            {provider && provider.models.length > 0 ? (
+              <Pressable
+                onPress={() => setCustomModel((value) => !value)}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={customModel ? "使用预设模型" : "自定义模型名"}
+              >
+                <Text style={[styles.autoHint, { color: p.blue }]}>
+                  {customModel ? "用预设模型" : "自定义模型"}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+          {provider && provider.models.length > 0 && !customModel ? (
+            <View style={styles.modelWrap}>
+              {provider.models.map((item) => {
+                const active = item.id === model;
+                return (
+                  <Pressable
+                    key={item.id}
+                    onPress={() => {
+                      haptics.light();
+                      setModel(item.id);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={item.label + " " + item.id}
+                    accessibilityState={{ selected: active }}
+                    style={[
+                      styles.modelChip,
+                      { borderColor: active ? p.blue : p.line, backgroundColor: active ? p.blueSoft : p.card2 },
+                    ]}
+                  >
+                    <Text style={[styles.modelChipText, { color: active ? p.blue : p.sub }]}>{item.label}</Text>
+                    <Text style={[styles.modelChipMeta, { color: p.faint }]} numberOfLines={1}>
+                      {item.vision === false ? "文本" : "识图"} · {item.id}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : (
+            <TextInput
+              value={model}
+              onChangeText={setModel}
+              placeholder={DEFAULT_AI_MODEL}
+              placeholderTextColor={p.faint}
+              autoCapitalize="none"
+              autoCorrect={false}
+              style={[styles.input, { backgroundColor: p.card2, borderColor: p.line, color: p.ink }]}
+              accessibilityLabel="AI 模型名"
+            />
+          )}
+          {visionSupport === false ? (
+            <Text style={[styles.visionWarn, { color: p.red }]}>
+              当前模型标注为文本模型，识图可能不可用；请改选带「识图」说明的模型。
+            </Text>
+          ) : null}
+
+          <Text style={[styles.label, { color: p.sub, marginTop: 14 }]}>API Base URL</Text>
           <TextInput
             value={baseUrl}
             onChangeText={setBaseUrl}
@@ -131,18 +260,6 @@ export default function AiSettingsScreen() {
             autoCorrect={false}
             style={[styles.input, { backgroundColor: p.card2, borderColor: p.line, color: p.ink }]}
             accessibilityLabel="AI 服务地址"
-          />
-
-          <Text style={[styles.label, { color: p.sub, marginTop: 14 }]}>模型</Text>
-          <TextInput
-            value={model}
-            onChangeText={setModel}
-            placeholder={DEFAULT_AI_MODEL}
-            placeholderTextColor={p.faint}
-            autoCapitalize="none"
-            autoCorrect={false}
-            style={[styles.input, { backgroundColor: p.card2, borderColor: p.line, color: p.ink }]}
-            accessibilityLabel="AI 模型名"
           />
 
           <Text style={[styles.label, { color: p.sub, marginTop: 14 }]}>API Key</Text>
@@ -209,6 +326,18 @@ const makeStyles = (p: ReturnType<typeof useV15>) =>
     bullet: { width: 4, height: 4, borderRadius: 2, marginTop: 7 },
     bulletText: { ...typography.caption, flex: 1, lineHeight: 18 },
     label: { ...typography.micro, fontWeight: "700", marginBottom: 6 },
+    providerHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 8 },
+    autoHint: { ...typography.micro },
+    providerScroll: { marginHorizontal: -4 },
+    providerRow: { gap: 8, paddingHorizontal: 4, paddingVertical: 1 },
+    providerChip: { minHeight: 34, borderRadius: 999, borderWidth: 1, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
+    providerChipText: { ...typography.micro, fontWeight: "800" },
+    providerNote: { ...typography.micro, lineHeight: 17, marginTop: 8 },
+    modelWrap: { gap: 8 },
+    modelChip: { borderRadius: 14, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 9, gap: 2 },
+    modelChipText: { ...typography.caption, fontWeight: "700" },
+    modelChipMeta: { ...typography.micro },
+    visionWarn: { ...typography.micro, lineHeight: 17, marginTop: 8 },
     input: { minHeight: 46, borderRadius: 14, borderWidth: 1, paddingHorizontal: 12, ...typography.caption },
     keyRow: { minHeight: 46, borderRadius: 14, borderWidth: 1, flexDirection: "row", alignItems: "center", paddingHorizontal: 12, gap: 8 },
     keyInput: { flex: 1, ...typography.caption, paddingVertical: 10 },

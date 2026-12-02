@@ -71,6 +71,8 @@ export default function CareerScreen() {
     setToast,
   } = useCareerScreen();
 
+  const savedCount = funnelRows.find((row) => row.key === "favorite")?.count ?? null;
+
   return (
     <ScreenBlurTarget style={styles.root}>
       <PageWash tone="career" />
@@ -91,24 +93,17 @@ export default function CareerScreen() {
           <CareerNorthStar direction={direction} />
         </Animated.View>
 
-        {/* 滑动选岗：卡片堆入口 */}
-        <SectionTitle
-          title="滑动选岗"
-          right={<Text style={styles.sectionMeta}>{decisionRows.length} 个待看</Text>}
-          actionLabel="开始"
-          onAction={() => router.push("/job-deck" as never)}
-          style={styles.section}
-        />
+        {/* 岗位卡组：职业页最核心的动作，做成独立主卡而不是普通区块标题 */}
         <Animated.View entering={entrance(1)}>
-          <CareerDeckIntro />
+          <CareerDeckIntro pending={decisionRows.length} saved={savedCount} fitScore={direction.fitScore} />
         </Animated.View>
 
         {/* ② 岗位决策矩阵：radar.top 前 4 个，表格式（不是卡片流） */}
         <SectionTitle
-          title="岗位决策矩阵"
+          title="岗位候选对比"
           right={<Text style={styles.sectionMeta}>{matrixMeta}</Text>}
-          actionLabel="卡片浏览"
-          onAction={() => router.push("/job-deck" as never)}
+          actionLabel="岗位列表"
+          onAction={() => router.push("/jobs" as never)}
           style={styles.section}
         />
         <Animated.View entering={entrance(1)}>
@@ -118,7 +113,7 @@ export default function CareerScreen() {
         {/* ③ 领域能力盘点：目标岗位计划可用时按模块展示优势 / 待补，并支持单技能或单模块加入今日计划；
             计划不可用时回落到原来的 3 条技能缺口 + 一键生成，保持旧动线。 */}
         <SectionTitle
-          title={careerPlan ? "领域能力盘点" : "技能缺口"}
+          title={careerPlan ? "能力补齐 · 学习闭环" : "技能缺口"}
           right={
             <Text style={styles.sectionMeta}>
               {careerPlan
@@ -154,7 +149,7 @@ export default function CareerScreen() {
 
         {/* ④ 投递漏斗：收藏 / 已投 / 笔试 / 面试 / Offer，右侧是逐级转化率 */}
         <SectionTitle
-          title="投递漏斗"
+          title="投递进展"
           right={<Text style={styles.sectionMeta}>{funnelMeta}</Text>}
           actionLabel="我的投递"
           onAction={() => router.push("/applications" as never)}
@@ -175,7 +170,7 @@ export default function CareerScreen() {
         </Animated.View>
 
         {/* ⑥ 决策日志：最近 3 条，左日期 + 一句话 */}
-        <SectionTitle title="决策日志" right={<Text style={styles.sectionMeta}>最近 3 条</Text>} style={styles.section} />
+        <SectionTitle title="最近决策" right={<Text style={styles.sectionMeta}>最近 3 条</Text>} style={styles.section} />
         <Animated.View entering={entrance(5)}>
           <CareerDecisionLog items={decisionLog} />
         </Animated.View>
