@@ -130,9 +130,9 @@ export function GrowthDashboard({
             onPress={onOpenInsights}
             style={styles.editBtn}
             accessibilityRole="button"
-            accessibilityLabel="编辑成长数据"
+            accessibilityLabel="打开数据看板"
           >
-            <Text style={styles.editText}>编辑</Text>
+            <Text style={styles.editText}>看板</Text>
           </Pressable>
         </View>
       </GrowthReveal>

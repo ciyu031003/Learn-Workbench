@@ -6,36 +6,37 @@ import { ThemedIcon } from "@/components/themed-icon";
 import { ScreenHeaderLargeTitle, ScreenHeaderStickyBar, useLargeTitleHeader } from "@/components/screen-header";
 import { SectionTitle } from "@/components/v2/section-title";
 import { PressableScale } from "@/components/pressable-scale";
-import { GrowthHabits } from "@/components/growth/growth-habits";
-import { GrowthSportsCardEntry, GrowthTrackersEntry } from "@/components/growth/growth-entries";
+import { EntryCard } from "@/components/entry-card";
+import { ListGroup } from "@/components/list-row";
+import { GrowthConsistency } from "@/components/growth/growth-consistency";
+import { GrowthInsightPanel } from "@/components/growth/growth-insight-panel";
+import { buildGrowthInsights, buildGrowthMetricCards } from "@/components/growth/growth-insights-model";
 import { GrowthInsightsSkeleton } from "@/components/growth/growth-skeleton";
 import { GrowthReveal } from "@/components/growth/growth-reveal";
+import { GrowthStatusHero } from "@/components/growth/growth-status-hero";
 import { GrowthTodayRecords } from "@/components/growth/growth-records";
+import { GrowthTrendGrid } from "@/components/growth/growth-trend-grid";
 import { HealthPrintShare } from "@/components/growth/health-print-share";
-import { GrowthTrends } from "@/components/growth/growth-trends";
-import { GrowthWeight } from "@/components/growth/growth-weight";
+import { EXERCISE_TARGET_MIN } from "@/components/growth/growth-format";
 import { useGrowthData } from "@/components/growth/use-growth-data";
 import { useTabBarSpace } from "@/lib/use-tab-bar-space";
-import { haptics } from "@/lib/haptics";
 import { useTheme } from "@/theme";
 import { radius, spacing, typography, type ThemeColors } from "@/theme/tokens";
 
 /**
  * 数据看板（/growth-insights）· 成长页的二级明细页。
  *
- * 成长页重构后只留概览层，原来首屏上的五个模块整块搬到这里（数据来源与交互完全不变）：
- *   ① 今日习惯（→ 习惯页）
- *   ② 领域追踪（→ 领域健康页）
- *   ③ 体重趋势（体重卡 + → 饮食与体重页）
- *   ④ 趋势分析（本周概览四格 + 本周饮食热量柱图 + → 趋势报告页）
- *   ⑤ 运动闪光卡（→ 闪光卡页）
- *   ⑥ 今日记录（饮食 / 训练 / 饮水明细 + 快捷记录，成长页不再承载明细）
+ * 2026-12 重构后的信息层级（数据 → 解释 → 行动）：
+ *   ① 今日状态 Hero：四层同心环（习惯 / 饮水 / 运动 / 饮食）+ 状态分 + 四格指标；
+ *   ② 本周一致性：近 7 天逐日饮水完成度 + 饮食记录点 + 记录/连续/完成度；
+ *   ③ 下一步建议：纯函数从真实数据生成最多 3 条「补短板 / 保优势 / 续节奏」；
+ *   ④ 趋势：体重曲线 + 饮食热量柱图 + 训练 / 睡眠 / 饮水环；
+ *   ⑤ 今日记录：原有明细（饮食 / 训练 / 饮水），保留在页面后半段；
+ *   ⑥ 更多入口：习惯 / 领域 / 闪光卡 / 健康打印卡 / 趋势报告。
  *
- * 版式：Stack 子页，与 app/phase/[id] 等二级页同源 —— ScreenHeaderStickyBar 自己吃
- * 安全区并给返回（无栈历史时兜底回 /wellness），大标题在滚动内容里，正文是 ScrollView。
- *
- * 加载态：与成长页同一套骨架屏闸门（首轮真实请求结束才落定），骨架 → 内容走
- * GrowthReveal 的淡入 + 6px 上移；减弱动态时直接切换。
+ * 数据口径不变（useGrowthData 六路并行 + 本机睡眠）：缺数据一律「—」，
+ * 不把「没记录」当 0；聚合失败保留上次数据并给重试入口。
+ * 动效只复用既有 RingProgress / AnimatedNumber / GrowthReveal，不新增动画点。
  */
 export default function GrowthInsightsScreen() {
   const growth = useGrowthData();
@@ -45,6 +46,40 @@ export default function GrowthInsightsScreen() {
   /** 子页盖住底栏，只留安全区（useTabBarSpace 按路由自适应） */
   const tabBarSpace = useTabBarSpace();
   const [printOpen, setPrintOpen] = useState(false);
+
+  const metricCards = useMemo(
+    () =>
+      buildGrowthMetricCards({
+        habitsDone: growth.data ? growth.data.habits.done : null,
+        habitsScheduled: growth.data && growth.data.habits.scheduled > 0 ? growth.data.habits.scheduled : null,
+        waterMl: growth.waterMl,
+        waterTargetMl: growth.waterTarget,
+        waterRecorded: growth.waterRecorded,
+        exerciseMinutes: growth.data ? growth.exerciseMinutes : null,
+        exerciseTargetMinutes: EXERCISE_TARGET_MIN,
+        dietKcal: growth.dietKcal,
+        dietTargetKcal: growth.dietTarget,
+      }),
+    [
+      growth.data,
+      growth.waterMl,
+      growth.waterTarget,
+      growth.waterRecorded,
+      growth.exerciseMinutes,
+      growth.dietKcal,
+      growth.dietTarget,
+    ]
+  );
+
+  const insights = useMemo(
+    () =>
+      buildGrowthInsights({
+        metrics: metricCards,
+        recordedDays: growth.recordedDays,
+        streakDays: growth.streakDays,
+      }),
+    [metricCards, growth.recordedDays, growth.streakDays]
+  );
 
   return (
     <View style={styles.root}>
@@ -57,7 +92,7 @@ export default function GrowthInsightsScreen() {
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl {...growth.control} />}
       >
-        <ScreenHeaderLargeTitle title="数据看板" subtitle="习惯、领域、体重与趋势，成长页的完整明细" />
+        <ScreenHeaderLargeTitle title="数据看板" subtitle="今天的状态、本周节奏与趋势，一屏读懂" />
 
         {/* 聚合接口失败：明确提示 + 一键重试（与成长页同一交互） */}
         {growth.dailyFailed ? (
@@ -82,57 +117,87 @@ export default function GrowthInsightsScreen() {
           <GrowthInsightsSkeleton />
         ) : (
           <>
-            <SectionTitle title="今日习惯" right={<Text style={styles.sectionMeta}>勾选在习惯页</Text>} />
             <GrowthReveal index={0}>
-              <GrowthHabits growth={growth} />
+              <GrowthStatusHero growth={growth} cards={metricCards} />
             </GrowthReveal>
 
-            <SectionTitle title="领域追踪" right={<Text style={styles.sectionMeta}>领域健康</Text>} />
-            <GrowthReveal index={1}>
-              <GrowthTrackersEntry />
+            <GrowthReveal index={1} style={styles.section}>
+              <GrowthConsistency growth={growth} />
             </GrowthReveal>
 
-            <SectionTitle title="体重趋势" right={<Text style={styles.sectionMeta}>近 30 天</Text>} />
+            <SectionTitle title="下一步" right={<Text style={styles.sectionMeta}>按真实记录生成</Text>} />
             <GrowthReveal index={2}>
-              <GrowthWeight growth={growth} />
+              <GrowthInsightPanel insights={insights} />
             </GrowthReveal>
 
-            <SectionTitle title="趋势分析" right={<Text style={styles.sectionMeta}>本周概览</Text>} />
+            <SectionTitle title="趋势" right={<Text style={styles.sectionMeta}>近 7 天</Text>} />
             <GrowthReveal index={3}>
-              <GrowthTrends growth={growth} />
-            </GrowthReveal>
-
-            <SectionTitle title="运动闪光卡" right={<Text style={styles.sectionMeta}>闪光时刻</Text>} />
-            <GrowthReveal index={4}>
-              <GrowthSportsCardEntry />
-            </GrowthReveal>
-
-            <SectionTitle title="分享卡片" right={<Text style={styles.sectionMeta}>睡眠 / 饮食 / 训练 / 饮水</Text>} />
-            <GrowthReveal index={5}>
-              <PressableScale
-                onPress={() => {
-                  haptics.soft();
-                  setPrintOpen(true);
-                }}
-                scaleTo={0.98}
-                style={styles.shareCard}
-                accessibilityRole="button"
-                accessibilityLabel="打开健康打印分享卡"
-              >
-                <View style={styles.shareIcon}>
-                  <ThemedIcon name="sparkles-outline" size={18} color={colors.primary} />
-                </View>
-                <View style={styles.shareTextBox}>
-                  <Text style={styles.shareTitle}>健康打印卡</Text>
-                  <Text style={styles.shareSub}>四项数据打印成一张纸 · 底部带专属条形码</Text>
-                </View>
-                <ThemedIcon name="chevron-forward" size={14} color={colors.textMuted} />
-              </PressableScale>
+              <GrowthTrendGrid growth={growth} />
             </GrowthReveal>
 
             <SectionTitle title="今日记录" right={<Text style={styles.sectionMeta}>最近记录</Text>} />
-            <GrowthReveal index={6}>
+            <GrowthReveal index={4}>
               <GrowthTodayRecords growth={growth} />
+            </GrowthReveal>
+
+            <SectionTitle title="更多" right={<Text style={styles.sectionMeta}>入口</Text>} />
+            <GrowthReveal index={5}>
+              <ListGroup>
+                <EntryCard
+                  size="row"
+                  icon="checkmark-done-outline"
+                  tone="primary"
+                  title="今日习惯"
+                  meta={
+                    growth.data && growth.data.habits.scheduled > 0
+                      ? `${growth.data.habits.done}/${growth.data.habits.scheduled} 项 · 本周完成率 ${growth.habitPct}%`
+                      : "还没有习惯计划，去建一个每天能坚持的小习惯"
+                  }
+                  onPress={() => router.push("/habits" as never)}
+                  accessibilityLabel="今日习惯，打开习惯页"
+                />
+                <EntryCard
+                  size="row"
+                  icon="pulse-outline"
+                  tone="teal"
+                  title="领域追踪"
+                  meta="跑量 / 体重 / 通用计量"
+                  onPress={() => router.push("/trackers" as never)}
+                  accessibilityLabel="领域追踪，打开领域健康页"
+                />
+                <EntryCard
+                  size="row"
+                  icon="sparkles-outline"
+                  tone="warning"
+                  title="运动闪光卡"
+                  meta="战绩 · 装备 · 绝技，实时镭射卡面"
+                  onPress={() => router.push("/sports-card" as never)}
+                  accessibilityLabel="运动闪光卡，打开闪光时刻卡面"
+                />
+                <EntryCard
+                  size="row"
+                  icon="print-outline"
+                  tone="accent"
+                  title="健康打印卡"
+                  meta="四项数据打印成一张纸 · 底部带专属条形码"
+                  onPress={() => setPrintOpen(true)}
+                  accessibilityLabel="健康打印卡，预览并导出"
+                />
+                <EntryCard
+                  size="row"
+                  icon="stats-chart-outline"
+                  tone="primary"
+                  title="趋势报告"
+                  meta={
+                    growth.recordDays > 0
+                      ? `近 7 天饮食记录 ${growth.recordDays} 天 · 均 ${growth.avgKcal} kcal`
+                      : "饮食热量 · 运动时长 · 训练负荷，全屏一起看"
+                  }
+                  last
+                  onPress={() => router.push("/trends" as never)}
+                  accessibilityLabel="趋势报告，打开趋势分析页"
+                />
+              </ListGroup>
             </GrowthReveal>
 
             {/* 明细看完还有下一步：回到成长页（栈已存在，返回即可） */}
@@ -186,7 +251,13 @@ export default function GrowthInsightsScreen() {
             },
             { key: "water", label: "饮水", value: String(growth.waterMl), unit: "ml", ratio: growth.waterMl / 2000 },
           ],
-          seed: "health-" + new Date().toISOString().slice(0, 10) + "-" + growth.waterMl + "-" + (growth.data?.fitness.nutritionKcal ?? 0),
+          seed:
+            "health-" +
+            new Date().toISOString().slice(0, 10) +
+            "-" +
+            growth.waterMl +
+            "-" +
+            (growth.data?.fitness.nutritionKcal ?? 0),
         }}
       />
     </View>
@@ -199,33 +270,14 @@ function todayLabel() {
   const week = "日一二三四五六"[d.getDay()];
   return d.getMonth() + 1 + " 月 " + d.getDate() + " 日 · 周" + week;
 }
+
 const makeStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.canvas },
     scroll: { flex: 1, backgroundColor: "transparent" },
     content: { paddingHorizontal: spacing.lg },
+    section: { marginTop: spacing.sm },
     sectionMeta: { ...typography.meta, color: colors.textMeta },
-    shareCard: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: spacing.md,
-      padding: spacing.lg,
-      borderRadius: radius.card,
-      backgroundColor: colors.surfaceStrong,
-      borderWidth: StyleSheet.hairlineWidth * 2,
-      borderColor: colors.border,
-    },
-    shareIcon: {
-      width: 40,
-      height: 40,
-      borderRadius: 14,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: colors.primarySoft,
-    },
-    shareTextBox: { flex: 1, minWidth: 0, gap: 2 },
-    shareTitle: { ...typography.callout, fontWeight: "700", color: colors.text },
-    shareSub: { ...typography.meta, color: colors.textMuted },
     errorBar: {
       flexDirection: "row",
       alignItems: "center",

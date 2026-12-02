@@ -79,9 +79,10 @@ export function GrowthInsightsSkeleton() {
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      <SkeletonBlock variant="hero" style={styles.hero} />
+      <SkeletonBlock variant="hero" style={styles.insightsHero} />
+      <SkeletonBlock variant="card" style={styles.insightsConsistency} />
       <SkeletonBlock variant="line" style={styles.sectionLine} />
-      <SkeletonList count={2} />
+      <SkeletonList count={3} />
       <SkeletonBlock variant="line" style={styles.sectionLine} />
       <SkeletonCard count={2} />
     </View>
@@ -92,6 +93,8 @@ const makeStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     wrap: { gap: spacing.md },
     hero: { height: 208, borderRadius: radius.panel },
+    insightsHero: { height: 470, borderRadius: radius.panel },
+    insightsConsistency: { height: 250, borderRadius: radius.card },
 
     head: { gap: 7, paddingTop: 4 },
     kicker: { height: 10, width: 118 },
