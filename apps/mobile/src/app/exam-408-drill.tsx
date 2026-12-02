@@ -46,6 +46,12 @@ import { StudyTimerChip } from "@/components/study-timer-chip";
 import { CelebrationModal } from "@/components/celebration-modal";
 import { useCelebration } from "@/lib/use-celebration";
 import { loadSeen, markSeen, resetSeen } from "@/lib/drill-progress";
+import {
+  EXAM408_ERROR_CAUSES,
+  errorCauseMeta,
+  recordErrorCause,
+  type Exam408ErrorCause,
+} from "@/lib/exam-408-error-causes";
 import { useStudyTimer } from "@/lib/use-study-timer";
 import { haptics } from "@/lib/haptics";
 import { useScreenEntrance } from "@/lib/use-screen-entrance";
@@ -171,6 +177,8 @@ export default function Exam408DrillScreen() {
   const [offline, setOffline] = useState(false);
   const [pending, setPending] = useState(0);
   const [notice, setNotice] = useState("");
+  /** 评「忘记 / 模糊」后的就地错因归类；null = 不显示 */
+  const [causePrompt, setCausePrompt] = useState<{ cardKey: string; subjectKey: string } | null>(null);
   /** 左右滑到头时的轻提示：1.8s 自动消失，不占常驻版面 */
   const [navHint, setNavHint] = useState("");
   useEffect(() => {
@@ -723,6 +731,9 @@ export default function Exam408DrillScreen() {
       );
     }
 
+    // 错因归类：只有「忘记 / 模糊」需要复盘原因；重评后旧提示自动清掉，不阻塞下一张
+    setCausePrompt(rating === "good" ? null : { cardKey: ratedCard.key, subjectKey: ratedCard.subjectKey });
+
     if (scope !== "mistake") {
       // 无论成功与否都从离线缓存里摘掉这张卡：断网重启后不该再看到刚评过的卡
       // （易错本没有缓存队列，刷新时以服务端为准）
@@ -731,6 +742,21 @@ export default function Exam408DrillScreen() {
         await saveCachedQueue(subjectKey, removeCardFromQueue(cachedQueue, ratedCard.key));
       }
     }
+  };
+
+  /** 记录一条错因：写本机 + 轻提示；不请求服务端，失败也不打断刷卡 */
+  const chooseCause = async (cause: Exam408ErrorCause) => {
+    const prompt = causePrompt;
+    if (!prompt) return;
+    haptics.light();
+    setCausePrompt(null);
+    setNotice(`已记录错因：${errorCauseMeta(cause).label}`);
+    await recordErrorCause({
+      cardKey: prompt.cardKey,
+      cause,
+      day: localDateKey(),
+      subjectKey: prompt.subjectKey,
+    });
   };
 
   const retry = () => {
@@ -1274,6 +1300,39 @@ export default function Exam408DrillScreen() {
           )
         ) : null}
 
+        {/* 就地错因归类：评「忘记 / 模糊」后出现，点一下即记录，可跳过 */}
+        {causePrompt ? (
+          <View style={styles.causeCard}>
+            <View style={styles.causeHead}>
+              <Text style={styles.causeTitle}>这题错在哪？</Text>
+              <Pressable
+                hitSlop={10}
+                onPress={() => setCausePrompt(null)}
+                accessibilityRole="button"
+                accessibilityLabel="跳过错因归类"
+              >
+                <Text style={styles.causeSkip}>跳过</Text>
+              </Pressable>
+            </View>
+            <View style={styles.causeChips}>
+              {EXAM408_ERROR_CAUSES.map((item) => (
+                <PressableScale
+                  key={item.key}
+                  haptic
+                  scaleTo={0.96}
+                  onPress={() => void chooseCause(item.key)}
+                  style={styles.causeChip}
+                  accessibilityRole="button"
+                  accessibilityLabel={`错因 ${item.label}：${item.hint}`}
+                >
+                  <Text style={styles.causeChipText}>{item.label}</Text>
+                </PressableScale>
+              ))}
+            </View>
+            <Text style={styles.causeHint}>只分四类就够：概念 / 记忆 / 计算 / 审题。记录后去学习法页看今日错因分布。</Text>
+          </View>
+        ) : null}
+
         {/* 待同步状态条（离线发件箱） */}
         {pending > 0 ? (
           <View style={styles.pendingBar}>
@@ -1737,6 +1796,29 @@ const makeStyles = (colors: ThemeColors) =>
     ratingLabel: { ...typography.headline, fontWeight: "800" },
     ratingHint: { ...typography.micro, color: colors.textMuted },
 
+    causeCard: {
+      gap: spacing.sm,
+      borderRadius: radius.card,
+      padding: spacing.md,
+      backgroundColor: colors.surfaceStrong,
+      borderWidth: StyleSheet.hairlineWidth * 2,
+      borderColor: colors.borderStrong,
+    },
+    causeHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm },
+    causeTitle: { ...typography.headline, color: colors.text },
+    causeSkip: { ...typography.caption, fontWeight: "700", color: colors.textMuted },
+    causeChips: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+    causeChip: {
+      minHeight: 40,
+      justifyContent: "center",
+      borderRadius: radius.pill,
+      paddingHorizontal: spacing.md,
+      backgroundColor: colors.surfaceMuted,
+      borderWidth: StyleSheet.hairlineWidth * 2,
+      borderColor: colors.border,
+    },
+    causeChipText: { ...typography.caption, fontWeight: "700", color: colors.text },
+    causeHint: { ...typography.micro, color: colors.textMuted, lineHeight: 15 },
     pendingBar: {
       flexDirection: "row",
       alignItems: "center",

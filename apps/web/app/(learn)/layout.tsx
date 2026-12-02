@@ -13,6 +13,7 @@ export default async function LearnGroupLayout({ children }: { children: React.R
       <header className="sticky top-0 z-30 border-b border-[var(--color-border)]/70 bg-[var(--color-canvas)]/85 backdrop-blur-xl">
         <div className="mx-auto flex w-full max-w-[1880px] items-center justify-between gap-4 px-4 py-3 sm:px-6 2xl:px-8">
           <Link href="/learn" className="group flex min-w-0 items-center gap-2.5">
+            {/* icon-scale-ok 品牌 logo 32px，非图标体系 */}
             <Image src="/app-icon.png" alt="" width={32} height={32} className="size-8 shrink-0 rounded-[9px]" />
             <span className="min-w-0">
               <span className="block truncate text-sm font-semibold leading-tight tracking-tight text-[var(--color-text)]">

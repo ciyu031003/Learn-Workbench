@@ -21,6 +21,24 @@ import {
   type Exam408LoopTarget,
 } from "@/lib/exam-408-learning-loop";
 import { fetchPaperAttempts, loadPaperHistory, type PaperAttemptRecord } from "@/lib/paper-history";
+import {
+  autoLoopDone,
+  emptyLoopProgress,
+  loadLoopProgress,
+  loopDoneCount,
+  mergeLoopDone,
+  nextLoopStep,
+  saveLoopProgress,
+  toggleLoopStep,
+  type Exam408LoopProgress,
+  type Exam408LoopStepKey,
+} from "@/lib/exam-408-loop-progress";
+import {
+  errorCauseTotal,
+  loadErrorCauseRecords,
+  summarizeErrorCauses,
+  type Exam408ErrorCauseRecord,
+} from "@/lib/exam-408-error-causes";
 import { useTabBarSpace } from "@/lib/use-tab-bar-space";
 import { useAppStore } from "@/store/app-store";
 import { useTheme } from "@/theme";
@@ -64,8 +82,8 @@ const DAILY_STEPS: {
     step: "02",
     title: "基础练",
     time: "25 分钟",
-    detail: `先做 ${EXAM408_LOOP_DAILY_CARDS} 张刷卡，再做 10 道分章题。先不限时，每题做完立刻看解析。`,
-    done: "完成标准：10 张卡 + 10 道题，错题标出来",
+    detail: `先做 ${EXAM408_LOOP_DAILY_CARDS} 张刷卡（每日目标，一轮队列最多 20 张），再做 10 道分章题。先不限时，每题做完立刻看解析。`,
+    done: "完成标准：10 张卡 + 10 道题，错题标出并归因",
     icon: "create-outline",
     target: "drill",
     tone: "accent",
@@ -121,12 +139,19 @@ export default function Exam408MethodScreen() {
   const [attempts, setAttempts] = useState<PaperAttemptRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<{ message: string; kind: ToastKind } | null>(null);
+  const [progress, setProgress] = useState<Exam408LoopProgress>(() => emptyLoopProgress(todayISOInZone()));
+  const [errorRecords, setErrorRecords] = useState<Exam408ErrorCauseRecord[]>([]);
 
   const load = useCallback(async () => {
-    const [boardResult, paperResult] = await Promise.all([
+    const today = todayISOInZone();
+    const [boardResult, paperResult, localProgress, causes] = await Promise.all([
       fetchCardStatsBoard().catch(() => ({ board: null })),
       fetchPaperAttempts().catch(() => ({ attempts: [] as PaperAttemptRecord[] })),
+      loadLoopProgress(today).catch(() => emptyLoopProgress(today)),
+      loadErrorCauseRecords().catch(() => [] as Exam408ErrorCauseRecord[]),
     ]);
+    setProgress(localProgress);
+    setErrorRecords(causes);
     if (boardResult.board) {
       setBoard(boardResult.board);
     } else {
@@ -156,6 +181,28 @@ export default function Exam408MethodScreen() {
 
   const loop = useMemo(() => exam408LoopSnapshot({ board, attempts }), [board, attempts]);
   const nextHref = exam408LoopHref(loop.next.target);
+
+  const today = todayISOInZone();
+  const autoDone = useMemo(() => autoLoopDone(board, EXAM408_LOOP_DAILY_CARDS), [board]);
+  const doneMap = useMemo(() => mergeLoopDone(progress, autoDone), [progress, autoDone]);
+  const doneCount = loopDoneCount(doneMap);
+  const firstOpenStep = nextLoopStep(doneMap);
+  const causeSummary = useMemo(() => summarizeErrorCauses(errorRecords, today), [errorRecords, today]);
+  const causeTotal = errorCauseTotal(errorRecords, today);
+  const causeMax = Math.max(1, ...causeSummary.map((row) => row.count));
+
+  /** 勾选今日四步之一；跨天时先归零再把今天的勾写回本机 */
+  const toggleStep = (step: Exam408LoopStepKey) => {
+    const base = progress.date === today ? progress : emptyLoopProgress(today);
+    const next = toggleLoopStep(base, step);
+    setProgress(next);
+    void saveLoopProgress(next);
+    const meta = DAILY_STEPS.find((item) => item.key === step);
+    setToast({
+      message: next.done[step] ? `已完成：${meta?.title ?? "本步"}` : `已取消：${meta?.title ?? "本步"}`,
+      kind: "info",
+    });
+  };
 
   const go = (target: Exam408LoopTarget) => {
     router.push(exam408LoopHref(target) as never);
@@ -298,44 +345,105 @@ export default function Exam408MethodScreen() {
             <Text style={styles.weaknessEmpty}>完成一次刷卡后，这里会显示最需要补强的科目。</Text>
           )}
         </View>
-
         <SectionTitle
-          title="每天 60 分钟"
-          right={<Text style={styles.sectionRight}>读 → 练 → 错 → 复</Text>}
+          title="今日四步"
+          right={<Text style={styles.sectionRight}>已完成 {doneCount}/4</Text>}
         />
+        <View style={styles.loopTrack}>
+          <View style={[styles.loopTrackFill, { width: `${doneCount * 25}%` }]} />
+        </View>
+        <Text style={styles.loopTrackHint}>
+          {doneCount === 4
+            ? "今天的四步都完成了。睡前用一句话复述今天最大的收获，明天先清到期卡。"
+            : firstOpenStep
+              ? `下一步：${DAILY_STEPS.find((item) => item.key === firstOpenStep)?.title ?? "继续"}。做完点右侧圆圈勾选，系统也会按真实刷卡数据自动打勾。`
+              : "按顺序完成四步即可。"}
+        </Text>
         <View style={styles.stepList}>
           {DAILY_STEPS.map((step) => {
             const tone = toneOf(colors, step.tone);
+            const stepKey = step.key as Exam408LoopStepKey;
+            const done = doneMap[stepKey];
+            const isNext = !done && firstOpenStep === stepKey;
             return (
-              <PressableScale
-                key={step.key}
-                haptic
-                scaleTo={0.99}
-                onPress={() => go(step.target)}
-                style={styles.stepCard}
-                accessibilityRole="button"
-                accessibilityLabel={`第 ${step.step} 步 ${step.title}，${step.time}`}
-              >
-                <View style={[styles.stepNumber, { backgroundColor: tone.soft }]}>
-                  <Text style={[styles.stepNumberText, { color: tone.color }]}>{step.step}</Text>
-                </View>
-                <View style={styles.stepBody}>
-                  <View style={styles.stepTitleRow}>
-                    <Text style={styles.stepTitle}>{step.title}</Text>
-                    <Text style={styles.stepTime}>{step.time}</Text>
+              <View key={step.key} style={[styles.stepCard, done && styles.stepCardDone, isNext && styles.stepCardNext]}>
+                <PressableScale
+                  haptic
+                  scaleTo={0.99}
+                  onPress={() => go(step.target)}
+                  style={styles.stepMain}
+                  accessibilityRole="button"
+                  accessibilityLabel={`第 ${step.step} 步 ${step.title}，${step.time}${done ? "，已完成" : ""}`}
+                >
+                  <View style={[styles.stepNumber, { backgroundColor: tone.soft }]}>
+                    <Text style={[styles.stepNumberText, { color: tone.color }]}>{step.step}</Text>
                   </View>
-                  <Text style={styles.stepDetail}>{step.detail}</Text>
-                  <View style={styles.stepDoneRow}>
-                    <ThemedIcon name="checkmark-circle-outline" size={13} color={tone.color} />
-                    <Text style={[styles.stepDone, { color: tone.color }]}>{step.done}</Text>
+                  <View style={styles.stepBody}>
+                    <View style={styles.stepTitleRow}>
+                      <Text style={styles.stepTitle}>{step.title}</Text>
+                      <View style={[styles.stepStatus, { backgroundColor: done ? colors.successSoft : isNext ? tone.soft : colors.surfaceMuted }]}>
+                        <Text style={[styles.stepStatusText, { color: done ? colors.success : isNext ? tone.color : colors.textFaint }]}>
+                          {done ? "已完成" : isNext ? "进行中" : step.time}
+                        </Text>
+                      </View>
+                    </View>
+                    <Text style={styles.stepDetail}>{step.detail}</Text>
+                    <View style={styles.stepDoneRow}>
+                      <ThemedIcon name="checkmark-circle-outline" size={13} color={tone.color} />
+                      <Text style={[styles.stepDone, { color: tone.color }]}>{step.done}</Text>
+                    </View>
                   </View>
-                </View>
-                <ThemedIcon name="chevron-forward" size={17} color={colors.textFaint} />
-              </PressableScale>
+                </PressableScale>
+                <PressableScale
+                  haptic
+                  scaleTo={0.9}
+                  onPress={() => toggleStep(stepKey)}
+                  style={[styles.stepCheck, done && { backgroundColor: colors.success, borderColor: colors.success }]}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: done }}
+                  accessibilityLabel={done ? `取消完成 ${step.title}` : `标记完成 ${step.title}`}
+                >
+                  <ThemedIcon name={done ? "checkmark" : "ellipse-outline"} size={done ? 18 : 20} color={done ? "#FFFFFF" : colors.textFaint} />
+                </PressableScale>
+              </View>
             );
           })}
         </View>
 
+        <SectionTitle
+          title="今日错因"
+          right={<Text style={styles.sectionRight}>{causeTotal > 0 ? `已记录 ${causeTotal} 道` : "还没记录"}</Text>}
+        />
+        <View style={styles.causeCard}>
+          {causeSummary.map((row) => (
+            <View key={row.key} style={styles.causeRow}>
+              <Text style={styles.causeLabel}>{row.label}</Text>
+              <View style={styles.causeTrack}>
+                <View
+                  style={[
+                    styles.causeFill,
+                    { width: `${Math.round((row.count / causeMax) * 100)}%`, backgroundColor: row.count > 0 ? colors.primary : "transparent" },
+                  ]}
+                />
+              </View>
+              <Text style={[styles.causeCount, tabularNums]}>{row.count}</Text>
+            </View>
+          ))}
+          <Text style={styles.causeHint}>
+            刷卡时评「忘记 / 模糊」会就地弹出四类错因；这里统计今天每一类各有多少道。
+          </Text>
+          <PressableScale
+            haptic
+            scaleTo={0.985}
+            onPress={() => go("mistake")}
+            style={styles.causeAction}
+            accessibilityRole="button"
+            accessibilityLabel="去易错本按错因重做"
+          >
+            <Text style={styles.causeActionText}>{causeTotal > 0 ? "去易错本按错因重做" : "去易错本开始归因"}</Text>
+            <ThemedIcon name="arrow-forward" size={15} color={colors.primary} />
+          </PressableScale>
+        </View>
         <SectionTitle title="错题只分四类" right={<Text style={styles.sectionRight}>先归因，再补强</Text>} />
         <View style={styles.errorGrid}>
           {ERROR_KINDS.map((item) => {
@@ -642,6 +750,53 @@ const makeStyles = (colors: ThemeColors) =>
     stepDetail: { ...typography.caption, color: colors.textSecondary, lineHeight: 18 },
     stepDoneRow: { flexDirection: "row", alignItems: "center", gap: 4, paddingTop: 2 },
     stepDone: { ...typography.micro, fontWeight: "700", flex: 1, lineHeight: 15 },
+    stepMain: { flex: 1, flexDirection: "row", alignItems: "center", gap: spacing.md },
+    stepCardDone: { backgroundColor: colors.surfaceMuted },
+    stepCardNext: { borderColor: colors.primary },
+    stepStatus: { borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 3 },
+    stepStatusText: { ...typography.micro, fontWeight: "800" },
+    stepCheck: {
+      width: 44,
+      height: 44,
+      borderRadius: radius.pill,
+      alignItems: "center",
+      justifyContent: "center",
+      borderWidth: StyleSheet.hairlineWidth * 2,
+      borderColor: colors.borderStrong,
+    },
+    loopTrack: {
+      height: 6,
+      borderRadius: radius.pill,
+      backgroundColor: colors.chartTrack,
+      overflow: "hidden",
+      marginTop: spacing.xs,
+    },
+    loopTrackFill: { height: 6, borderRadius: radius.pill, backgroundColor: colors.primary },
+    loopTrackHint: { ...typography.micro, color: colors.textMuted, lineHeight: 16, marginTop: spacing.xs, marginBottom: spacing.sm },
+    causeCard: {
+      gap: spacing.sm,
+      borderRadius: radius.card,
+      padding: spacing.md,
+      backgroundColor: colors.surfaceStrong,
+      borderWidth: StyleSheet.hairlineWidth * 2,
+      borderColor: colors.border,
+    },
+    causeRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+    causeLabel: { ...typography.caption, color: colors.textSecondary, width: 68 },
+    causeTrack: { flex: 1, height: 6, borderRadius: radius.pill, backgroundColor: colors.chartTrack, overflow: "hidden" },
+    causeFill: { height: 6, borderRadius: radius.pill },
+    causeCount: { ...typography.caption, fontWeight: "800", color: colors.text, width: 26, textAlign: "right" },
+    causeHint: { ...typography.micro, color: colors.textMuted, lineHeight: 15 },
+    causeAction: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+      minHeight: 44,
+      borderRadius: radius.control,
+      backgroundColor: colors.primarySoft,
+    },
+    causeActionText: { ...typography.caption, fontWeight: "800", color: colors.primary },
     errorGrid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
     errorCard: {
       width: "48%",

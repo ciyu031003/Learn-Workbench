@@ -75,10 +75,10 @@ export function DesktopNav({ date, shell }: { date: string; shell: ShellData }) 
 
   return (
     <header className="surface-nav app-topnav sticky top-0 z-40 h-16 items-center border-b px-5">
-      <div className="mx-auto flex w-full max-w-7xl items-center gap-6">
+      <div className="mx-auto flex w-full max-w-7xl items-center gap-3 xl:gap-6">
         <Link href="/dashboard" className="flex shrink-0 items-center gap-2.5">
           <Image src="/app-icon.png" alt="" width={36} height={36} className="h-9 w-9 rounded-xl shadow-[0_2px_8px_rgba(60,50,30,0.12)]" />
-          <span className="hidden lg:block">
+          <span className="hidden xl:block">
             <span className="block text-base font-semibold leading-tight text-foreground">学习工作台</span>
             <span className="block text-xs text-muted-foreground">学习 → 技能 → 职业成长</span>
           </span>
@@ -105,7 +105,7 @@ export function DesktopNav({ date, shell }: { date: string; shell: ShellData }) 
                 href={navHref(item)}
                 data-testid={isFocus ? "nav-focus" : undefined}
                 className={cn(
-                  "lwb-nav-item relative z-10 flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors",
+                  "lwb-nav-item relative z-10 flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-2 text-sm font-medium transition-colors xl:px-3.5",
                   isFocus ? "text-accent-strong" : active ? "text-foreground" : "text-muted-foreground hover:text-foreground"
                 )}
               >
@@ -126,7 +126,7 @@ export function DesktopNav({ date, shell }: { date: string; shell: ShellData }) 
               aria-expanded={openMenu === "learn"}
               onClick={() => setOpenMenu(openMenu === "learn" ? null : "learn")}
               className={cn(
-                "lwb-nav-item relative z-10 flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors",
+                "lwb-nav-item relative z-10 flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-2 text-sm font-medium transition-colors xl:px-3.5",
                 learnActive ? "text-foreground" : "text-muted-foreground hover:text-foreground"
               )}
             >
@@ -165,7 +165,7 @@ export function DesktopNav({ date, shell }: { date: string; shell: ShellData }) 
             }}
             href={JOBS_ITEM.href}
             className={cn(
-              "lwb-nav-item relative z-10 flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors",
+              "lwb-nav-item relative z-10 flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-2 text-sm font-medium transition-colors xl:px-3.5",
               isJobs ? "text-foreground" : "text-muted-foreground hover:text-foreground"
             )}
           >
@@ -184,7 +184,7 @@ export function DesktopNav({ date, shell }: { date: string; shell: ShellData }) 
               aria-expanded={openMenu === "career"}
               onClick={() => setOpenMenu(openMenu === "career" ? null : "career")}
               className={cn(
-                "lwb-nav-item relative z-10 flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors",
+                "lwb-nav-item relative z-10 flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-2 text-sm font-medium transition-colors xl:px-3.5",
                 isCareer ? "text-foreground" : "text-muted-foreground hover:text-foreground"
               )}
             >
@@ -215,7 +215,7 @@ export function DesktopNav({ date, shell }: { date: string; shell: ShellData }) 
             }}
             href={SETTINGS_ITEM.href}
             className={cn(
-              "lwb-nav-item relative z-10 flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors",
+              "lwb-nav-item relative z-10 flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-2 text-sm font-medium transition-colors xl:px-3.5",
               isActivePath(pathname, "/settings") ? "text-foreground" : "text-muted-foreground hover:text-foreground"
             )}
           >
@@ -226,7 +226,7 @@ export function DesktopNav({ date, shell }: { date: string; shell: ShellData }) 
 
         <div className="flex shrink-0 items-center gap-2.5">
           <DomainPill domains={shell.domains} currentCareer={shell.currentCareer} overallPercent={shell.overallPercent} />
-          <span className="hidden text-xs text-muted-foreground md:block">今日 {date}</span>
+          <span className="hidden whitespace-nowrap text-xs text-muted-foreground xl:block">今日 {date}</span>
           {shell.downloadUrl ? (
             <a
               href={shell.downloadUrl}
