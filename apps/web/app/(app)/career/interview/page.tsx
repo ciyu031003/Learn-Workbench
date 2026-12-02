@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { InterviewAttempt, InterviewMode, InterviewQuestion, InterviewStats, JobApplication, MarketGapItem } from "@learn-workbench/shared/schemas";
 import { interviewModeLabels } from "@learn-workbench/shared/labels";
+import { formatDateTimeInZone } from "@learn-workbench/shared/dates";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
@@ -402,7 +403,7 @@ export default function CareerInterviewPage() {
                     <div key={a.id} className="rounded-2xl border border-border-button-default bg-background-primary-default p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-caption-1-semibold text-text-primary">{interviewModeLabels[a.mode]}</span>
-                        <span className="text-caption-1-medium text-muted-foreground">{new Date(a.createdAt).toLocaleString("zh-CN")}</span>
+                        <span className="text-caption-1-medium text-muted-foreground">{formatDateTimeInZone(a.createdAt)}</span>
                       </div>
                       <p className="mt-1 text-caption-1-medium text-muted-foreground">
                         {a.module || "自由"}{a.question ? ` · ${a.question}` : ""}{a.jobTitle ? ` · ${a.jobTitle}` : ""}

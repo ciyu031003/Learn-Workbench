@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import type { LogEntry } from "@learn-workbench/shared/schemas";
 import { logKindLabels } from "@learn-workbench/shared/labels";
+import { formatDateTimeInZone } from "@learn-workbench/shared/dates";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { useWindowedList } from "@/lib/use-windowed-list";
@@ -60,7 +61,7 @@ export function LogsList({
               <div className="mb-1.5 flex flex-wrap items-center gap-2">
                 <Badge variant={KIND_VARIANT[entry.kind] ?? "default"}>{logKindLabels[entry.kind] ?? entry.kind}</Badge>
                 <span className="text-xs text-muted-foreground">
-                  {new Date(entry.createdAt).toLocaleString("zh-CN", { hour12: false })}
+                  {formatDateTimeInZone(entry.createdAt)}
                 </span>
               </div>
               <h3 className="text-base font-semibold transition-colors group-hover:text-primary">{entry.title}</h3>

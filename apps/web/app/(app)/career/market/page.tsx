@@ -11,6 +11,7 @@ import { ScrollFade } from "@/components/ui/scroll-fade";
 import { StatCards, type Stat } from "@/components/application/dashboard/stat-cards";
 import { LazyOrdersChartCard, LazyRevenueChartCard } from "@/components/application/dashboard/lazy-chart-cards";
 import { Skeleton } from "@/components/base/skeleton/skeleton";
+import { formatDateTimeInZone } from "@learn-workbench/shared/dates";
 import {
   RiBriefcaseLine,
   RiLineChartLine,
@@ -447,7 +448,7 @@ export default function MarketPage() {
             <CardContent className="flex flex-col gap-1.5 px-5 py-4 text-xs text-muted-foreground">
               <p>样本来自活跃招聘岗位，排除公告与考试事件；数据随抓取自动更新。</p>
               <p>职能、行业、资历和薪资区间由历史职位回填任务与每日聚合任务维持更新。</p>
-              <p className="text-[11px] text-muted-foreground/70">生成于 {new Date(data.generatedAt).toLocaleString("zh-CN", { hour12: false })}</p>
+              <p className="text-[11px] text-muted-foreground/70">生成于 {formatDateTimeInZone(data.generatedAt)}</p>
             </CardContent>
           </Card>
         </>

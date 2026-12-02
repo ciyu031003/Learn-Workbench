@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { LearningReviewCard, LearningReviewResponse } from "@learn-workbench/shared/schemas";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { formatDateInZone } from "@learn-workbench/shared/dates";
 import { Card, CardContent } from "@/components/ui/card";
 import { CheckCircle2, Clock3, Pause, Play, RotateCcw } from "lucide-react";
 
@@ -115,7 +116,7 @@ export function ReviewPlan({ trackSlug }: { trackSlug: string }) {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{card.questionKey}</p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  {STATUS_LABEL[card.status]} · 下次 {new Date(card.dueAt).toLocaleDateString()}
+                  {STATUS_LABEL[card.status]} · 下次 {formatDateInZone(card.dueAt)}
                 </p>
               </div>
               <div className="flex flex-wrap gap-1.5">

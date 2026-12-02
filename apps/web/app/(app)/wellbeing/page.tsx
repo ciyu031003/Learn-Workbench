@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { ReadinessHero } from "@/components/wellbeing/readiness-hero";
 import { Skeleton } from "@/components/ui/skeleton";
+import { formatTimeInZone } from "@learn-workbench/shared/dates";
 
 /** 3D 水杯懒加载（ssr:false）：与状态球共用 three 异步 chunk */
 const WaterGlass3D = dynamic(() => import("@/components/three/water-glass-3d").then((m) => m.WaterGlass3D), {
@@ -713,7 +714,7 @@ export default function WellbeingPage() {
                           <Coffee className="size-3.5 text-success" /> {breakKindLabels[b.kind] ?? b.kind}
                         </span>
                         <span className="tabular-nums text-text-tertiary">
-                          {new Date(b.startedAt).toLocaleTimeString("zh-CN", { hour12: false }).slice(0, 5)} · {b.minutes} 分钟
+                          {formatTimeInZone(b.startedAt)} · {b.minutes} 分钟
                         </span>
                       </div>
                     ))}
@@ -990,7 +991,7 @@ export default function WellbeingPage() {
                         <Activity className="size-3.5 text-success" /> {l.typeLabel || exerciseTypeLabels[l.type]}
                       </span>
                       <span className="tabular-nums text-text-tertiary">
-                        {new Date(l.startedAt).toLocaleTimeString("zh-CN", { hour12: false }).slice(0, 5)} · {Math.round(l.durationSeconds / 60)} 分钟
+                        {formatTimeInZone(l.startedAt)} · {Math.round(l.durationSeconds / 60)} 分钟
                       </span>
                     </div>
                   ))}

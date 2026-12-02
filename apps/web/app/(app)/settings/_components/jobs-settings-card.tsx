@@ -9,7 +9,7 @@ import { NewSubscriptionForm } from "./new-subscription-form";
 import { Bell, Flower2, Heart, Play, RefreshCw, Save, Trash2 } from "lucide-react";
 import type { JobSource } from "@learn-workbench/shared/schemas";
 import { allJobCategories, experimentalJobSources, jobCategoryLabels, jobSourceLabels } from "@learn-workbench/shared/labels";
-import { formatRelativeTime } from "@learn-workbench/shared/dates";
+import { formatDateTimeInZone, formatRelativeTime } from "@learn-workbench/shared/dates";
 import type { JobsSettingsApi } from "../_hooks/use-jobs-settings";
 import { patchCrawler, toggleListValue } from "../_hooks/use-jobs-settings";
 
@@ -232,7 +232,7 @@ export function JobsSettingsCard({ jobs }: { jobs: JobsSettingsApi }) {
                     return (
                       <tr key={run.id} className="border-t border-white/5">
                         <td className="px-4 py-2 text-muted-foreground">
-                          {new Date(run.startedAt).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}
+                          {formatDateTimeInZone(run.startedAt)}
                         </td>
                         <td className="px-4 py-2 text-muted-foreground">{platformText}</td>
                         <td className="px-4 py-2 tabular-nums text-foreground">{run.fetchedCount}</td>

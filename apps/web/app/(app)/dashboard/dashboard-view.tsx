@@ -12,7 +12,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { CareerReadiness, DashboardSummary } from "@learn-workbench/shared/schemas";
 import { taskTypeLabels } from "@learn-workbench/shared/labels";
-import { formatDateCN, todayISO } from "@learn-workbench/shared/dates";
+import { formatDateCN, formatDateTimeInZone, todayISO } from "@learn-workbench/shared/dates";
 import { todayISOInZone } from "@learn-workbench/shared/domains";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -666,7 +666,7 @@ export function DashboardView({ initialSummary, initialReadiness, initialInsight
       </section>
 
       <footer className="flex flex-col gap-1 border-t border-border pt-4 text-[11px] text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-        <span>数据来自你的真实记录，生成于 {insights ? new Date(insights.generatedAt).toLocaleString("zh-CN", { hour12: false }) : "刚刚"}。</span>
+        <span>数据来自你的真实记录，生成于 {insights ? formatDateTimeInZone(insights.generatedAt) : "刚刚"}。</span>
         <span className="font-mono uppercase tracking-[0.12em]">LOCAL-FIRST · WEB VIEW</span>
       </footer>
 

@@ -100,3 +100,59 @@ export function recentDateKeys(days: number, today: Date = new Date()): string[]
   }
   return out;
 }
+
+/* ================= 业务时区格式化（水合安全） ================= */
+
+/**
+ * 业务时区：所有面向用户的绝对时间都按东八区渲染。
+ *
+ * 2026-12-03 事故：dashboard 用 `toLocaleString("zh-CN")` 输出「生成于 …」，
+ * 容器 TZ=Asia/Shanghai、CI 浏览器 TZ=UTC，SSR 文本与水合文本不一致 →
+ * React #418（minified）刷屏，E2E 必红且只在 CI 复现。
+ * 结论：服务端/客户端都可能渲染的绝对时间，必须显式指定 timeZone。
+ */
+export const BUSINESS_TIME_ZONE = "Asia/Shanghai";
+
+function zonedParts(iso: string | null | undefined): Record<string, string> | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone: BUSINESS_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+  const parts: Record<string, string> = {};
+  for (const part of formatter.formatToParts(date)) {
+    if (part.type !== "literal") parts[part.type] = part.value;
+  }
+  // 部分 ICU 在 24 点制下把午夜输出成 24
+  if (parts.hour === "24") parts.hour = "00";
+  return parts;
+}
+
+/** ISO → 东八区 `YYYY-MM-DD HH:mm`（withSeconds 时补 `:ss`）；解析失败返回「—」 */
+export function formatDateTimeInZone(iso: string | null | undefined, withSeconds = false): string {
+  const p = zonedParts(iso);
+  if (!p) return "—";
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}${withSeconds ? ":" + p.second : ""}`;
+}
+
+/** ISO → 东八区 `YYYY-MM-DD`；解析失败返回「—」 */
+export function formatDateInZone(iso: string | null | undefined): string {
+  const p = zonedParts(iso);
+  if (!p) return "—";
+  return `${p.year}-${p.month}-${p.day}`;
+}
+
+/** ISO → 东八区 `HH:mm`；解析失败返回「—」 */
+export function formatTimeInZone(iso: string | null | undefined): string {
+  const p = zonedParts(iso);
+  if (!p) return "—";
+  return `${p.hour}:${p.minute}`;
+}
