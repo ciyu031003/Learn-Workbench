@@ -78,6 +78,17 @@ export default function AiSettingsScreen() {
   }, []);
 
   const save = useCallback(async () => {
+    // 首次配置必须填 Key；否则会出现「提示已保存，但状态仍是未配置」的假成功
+    if (!hasKey && !apiKey.trim()) {
+      haptics.warning();
+      Alert.alert("请填写 API Key", "首次配置需要输入服务商提供的 API 密钥。");
+      return;
+    }
+    if (!/^https?:\/\/.+/i.test(baseUrl.trim())) {
+      haptics.error();
+      Alert.alert("Base URL 格式不正确", "请填写以 http:// 或 https:// 开头的服务地址。");
+      return;
+    }
     setSaving(true);
     try {
       await saveAiConfig({ baseUrl, model, apiKey });
@@ -91,7 +102,7 @@ export default function AiSettingsScreen() {
     } finally {
       setSaving(false);
     }
-  }, [apiKey, baseUrl, load, model]);
+  }, [apiKey, baseUrl, hasKey, load, model]);
 
   const remove = useCallback(() => {
     Alert.alert("删除本机密钥？", "删除后拍照识别会停止，直到重新填写。", [
