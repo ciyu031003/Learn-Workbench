@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # 手动重跑：push 事件偶发不投递（2026-12-03 实测 7019798 无 run），留一个可靠的补跑入口
+  workflow_dispatch:
 
 # 最小权限（评审 2026-10-31 P3）：CI 只需要读代码；任何子步骤都不应拿到写权限 token
 permissions:
