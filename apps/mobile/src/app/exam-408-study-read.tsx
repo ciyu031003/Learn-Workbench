@@ -244,7 +244,51 @@ export default function Exam408StudyReadScreen() {
           onKnowledgeMapRetry={() => void load(slug, { keepScroll: true })}
         />
 
+        {/* v2.9.3：读完不是终点。把“读 → 背 → 复习”接在同一条动线上，降低用户找入口的成本。 */}
+        <View style={styles.finishCard}>
+          <View style={styles.finishHead}>
+            <View style={styles.finishIcon}>
+              <ThemedIcon name="checkmark-done-outline" size={20} color={colors.success} />
+            </View>
+            <View style={styles.finishBody}>
+              <Text style={styles.finishTitle}>读完先别走</Text>
+              <Text style={styles.finishText}>用 5 分钟把这一节变成可回忆的记忆</Text>
+            </View>
+          </View>
+          <View style={styles.finishSteps}>
+            <Text style={styles.finishStep}>01 合上原文，说出 3 个关键词</Text>
+            <Text style={styles.finishStep}>02 去刷卡，给这一科评 5 张</Text>
+            <Text style={styles.finishStep}>03 明天先清到期，再看下一节</Text>
+          </View>
+          <View style={styles.finishActions}>
+            <PressableScale
+              haptic
+              scaleTo={0.98}
+              onPress={() =>
+                router.push(`/exam-408-drill?subject=${encodeURIComponent(article.subjectKey)}` as never)
+              }
+              style={styles.finishPrimary}
+              accessibilityRole="button"
+              accessibilityLabel={`去背${exam408StudySubjectTitle(article.subjectKey)}`}
+            >
+              <Text style={styles.finishPrimaryText}>去背这一科</Text>
+              <ThemedIcon name="arrow-forward" size={15} color="#FFFFFF" />
+            </PressableScale>
+            <PressableScale
+              haptic
+              scaleTo={0.98}
+              onPress={() => router.push("/exam-408-method" as never)}
+              style={styles.finishSecondary}
+              accessibilityRole="button"
+              accessibilityLabel="查看 408 学习法"
+            >
+              <Text style={styles.finishSecondaryText}>看学习法</Text>
+            </PressableScale>
+          </View>
+        </View>
+
         <View style={styles.pager}>
+
           {detail?.prev ? (
             <PressableScale haptic scaleTo={0.99} onPress={() => goSibling(detail.prev?.slug)} style={styles.pagerRow}>
               <ThemedIcon name="arrow-back" size={16} color={colors.primary} />
@@ -356,6 +400,50 @@ const makeStyles = (colors: ThemeColors) =>
     badgeTextMust: { color: colors.danger },
     badgeTextCommon: { color: colors.primaryStrong },
     heroMetaText: { ...typography.caption, color: colors.textFaint },
+    finishCard: {
+      gap: spacing.sm,
+      marginTop: spacing.lg,
+      padding: spacing.lg,
+      borderRadius: radius.lg,
+      backgroundColor: colors.surfaceStrong,
+      borderWidth: StyleSheet.hairlineWidth * 2,
+      borderColor: colors.border,
+    },
+    finishHead: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+    finishIcon: {
+      width: 38,
+      height: 38,
+      borderRadius: 13,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: colors.successSoft,
+    },
+    finishBody: { flex: 1, gap: 2 },
+    finishTitle: { ...typography.headline, color: colors.text },
+    finishText: { ...typography.caption, color: colors.textMuted },
+    finishSteps: { gap: 3, paddingLeft: 2 },
+    finishStep: { ...typography.caption, color: colors.textSecondary, lineHeight: 18 },
+    finishActions: { flexDirection: "row", gap: spacing.sm, marginTop: 2 },
+    finishPrimary: {
+      flex: 1,
+      minHeight: 44,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 5,
+      borderRadius: radius.control,
+      backgroundColor: colors.success,
+    },
+    finishPrimaryText: { ...typography.caption, fontWeight: "800", color: "#FFFFFF" },
+    finishSecondary: {
+      flex: 1,
+      minHeight: 44,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: radius.control,
+      backgroundColor: colors.surfaceMuted,
+    },
+    finishSecondaryText: { ...typography.caption, fontWeight: "700", color: colors.textSecondary },
     pager: { gap: spacing.sm, marginTop: spacing.md },
     pagerRow: {
       flexDirection: "row",

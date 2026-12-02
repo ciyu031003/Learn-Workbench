@@ -886,6 +886,32 @@ function FinishSession({
         </View>
       ) : null}
 
+      <View style={styles.reviewCard}>
+        <View style={styles.reviewHead}>
+          <View style={styles.reviewIcon}>
+            <ThemedIcon name="sparkles-outline" size={18} color={colors.warning} />
+          </View>
+          <View style={styles.reviewBody}>
+            <Text style={styles.reviewTitle}>交卷后只做三件事</Text>
+            <Text style={styles.reviewText}>分数只是结果，复盘才决定下一套能不能提分。</Text>
+          </View>
+        </View>
+        <Text style={styles.reviewStep}>01 给每道错题写一个错因：概念 / 记忆 / 计算 / 审题</Text>
+        <Text style={styles.reviewStep}>02 把高频错点加入刷卡和下一轮复习</Text>
+        <Text style={styles.reviewStep}>03 24 小时后再做一遍错题，而不是立刻重刷</Text>
+        <PressableScale
+          haptic
+          scaleTo={0.98}
+          onPress={() => router.push("/exam-408-method" as never)}
+          style={styles.reviewCta}
+          accessibilityRole="button"
+          accessibilityLabel="查看 408 复盘学习法"
+        >
+          <Text style={styles.reviewCtaText}>看 408 复盘法</Text>
+          <ThemedIcon name="arrow-forward" size={14} color={colors.primary} />
+        </PressableScale>
+      </View>
+
       <PressableScale
         haptic
         scaleTo={0.99}
@@ -1362,6 +1388,37 @@ const makeStyles = (colors: ThemeColors) =>
     pointStatFill: { height: "100%", borderRadius: radius.pill, backgroundColor: colors.danger },
     pointStatValue: { ...typography.caption, fontWeight: "800", color: colors.danger, fontVariant: ["tabular-nums"] },
     breakdownEmpty: { ...typography.caption, color: colors.textMuted },
+    reviewCard: {
+      gap: spacing.sm,
+      borderRadius: radius.lg,
+      padding: spacing.lg,
+      backgroundColor: colors.surfaceStrong,
+      borderWidth: StyleSheet.hairlineWidth * 2,
+      borderColor: colors.border,
+    },
+    reviewHead: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+    reviewIcon: {
+      width: 34,
+      height: 34,
+      borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: colors.warningSoft,
+    },
+    reviewBody: { flex: 1, gap: 2 },
+    reviewTitle: { ...typography.headline, color: colors.text },
+    reviewText: { ...typography.caption, color: colors.textMuted },
+    reviewStep: { ...typography.caption, color: colors.textSecondary, lineHeight: 18 },
+    reviewCta: {
+      minHeight: 44,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingHorizontal: spacing.md,
+      borderRadius: radius.control,
+      backgroundColor: colors.primarySoft,
+    },
+    reviewCtaText: { ...typography.caption, fontWeight: "800", color: colors.primary },
     finishHistory: {
       flexDirection: "row",
       alignItems: "center",

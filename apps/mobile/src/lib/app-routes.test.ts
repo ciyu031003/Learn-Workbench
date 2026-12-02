@@ -42,6 +42,8 @@ const EXPECTED_ROUTES = [
   "/domain-manager",
   "/growth-insights",
   "/exam-408",
+  // v2.9.3：408 学习法（预习 → 刷题 → 复盘 → 间隔复习）
+  "/exam-408-method",
   // P3-1：408 速记卡详情 / 真题详情（搜索与知识点页命中后进入）
   "/exam-408-card",
   // P3-2：408 套卷历史成绩（mobile-paper 提供页面）

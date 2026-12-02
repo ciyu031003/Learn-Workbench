@@ -141,7 +141,9 @@ export default function Exam408DrillScreen() {
   const entrance = useScreenEntrance();
   const token = useAppStore((s) => s.token);
   /** 从知识点页「速记卡」入口带 subject 进来：只接受四个合法科目，其余按「全部」 */
-  const params = useLocalSearchParams<{ subject?: string }>();
+  const params = useLocalSearchParams<{ subject?: string; scope?: string }>();
+  /** 从学习法 / 精读收尾入口可直接进入易错本；非法值一律回落到今日队列。 */
+  const initialScope: "queue" | "mistake" = params.scope === "mistake" ? "mistake" : "queue";
   /**
    * P13 布局：卡片要占屏幕主体，所以先用纯函数定档位（紧凑/常规）。
    * 用 screen 高度而不是 window：键盘弹起时 window 会变矮，档位不该跟着抖（与 BottomSheet 同口径）。
@@ -193,7 +195,7 @@ export default function Exam408DrillScreen() {
   const queueCompleted = useRef(false);
   const mistakeCompleted = useRef(false);
   /** rate 的 220ms 滑出动画结束后用它确认用户没有切换范围 */
-  const scopeRef = useRef<"queue" | "mistake">("queue");
+  const scopeRef = useRef<"queue" | "mistake">(initialScope);
   /** v2.6.11：每日 20 张完成庆祝（同一天同一科目只弹一次） */
   const { request: celebrationRequest, celebrateOnce, close: closeCelebration } = useCelebration();
   /**
@@ -203,7 +205,7 @@ export default function Exam408DrillScreen() {
    */
   const positionMemory = useRef<Record<string, { date: string; cardKey: string; index: number }>>({});
   /** v1.55 易错本：scope=mistake 的独立队列（只读不写缓存，避免覆盖今日队列缓存） */
-  const [scope, setScope] = useState<"queue" | "mistake">("queue");
+  const [scope, setScope] = useState<"queue" | "mistake">(initialScope);
   useEffect(() => {
     scopeRef.current = scope;
   }, [scope]);

@@ -5,7 +5,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { router, useFocusEffect } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import Animated from "react-native-reanimated";
 import type { LearningTrack } from "@learn-workbench/content/types";
 import { useLearningTrack } from "@/lib/content-store";
@@ -39,7 +39,6 @@ import {
 import {
   exam408ChapterPreview,
   exam408DisplayTags,
-  exam408GradStageForSubject,
   exam408OverviewStats,
   exam408PointHref,
 } from "@/lib/exam-408-view";
@@ -63,6 +62,7 @@ import {
   type Exam408AttemptsSource,
   type Exam408Stat,
 } from "@/lib/exam-408-dashboard";
+import { exam408LoopSnapshot } from "@/lib/exam-408-learning-loop";
 import { setNavPendingParams } from "@/lib/nav-pending";
 import { useScreenEntrance } from "@/lib/use-screen-entrance";
 import { useTabBarSpace } from "@/lib/use-tab-bar-space";
@@ -120,7 +120,10 @@ function Exam408Content({ track }: { track: LearningTrack }) {
   const header = useLargeTitleHeader();
   const tabBarSpace = useTabBarSpace();
   const entrance = useScreenEntrance();
-  const [tab, setTab] = useState<ExamTab>("knowledge");
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const initialTab: ExamTab =
+    params.tab === "papers" ? "papers" : params.tab === "practice" ? "practice" : "knowledge";
+  const [tab, setTab] = useState<ExamTab>(initialTab);
   const [overview, setOverview] = useState<Exam408Overview | null>(null);
   const [overviewError, setOverviewError] = useState("");
   const [loadingOverview, setLoadingOverview] = useState(true);
@@ -418,7 +421,13 @@ function Exam408Content({ track }: { track: LearningTrack }) {
         </Animated.View>
 
         <Animated.View entering={entrance(1)}>
-          <LearningModes styles={styles} colors={colors} />
+          <LearningModes
+            styles={styles}
+            colors={colors}
+            board={board}
+            attempts={attempts}
+            loading={dashboardLoading}
+          />
         </Animated.View>
 
         {/* v2.2：我的 408 学习统计（刷卡进度 + 套卷成绩），放在入口之后、Tab 列表之前；
@@ -901,7 +910,6 @@ function SubjectBrowser({
         </Text>
       </PressableScale>
       <SubjectSummary subject={selectedSubject} mode={mode} />
-      <GradLessonEntry subject={selectedSubject} />
       {selectedSubject.chapters.length > 0 ? (
         <View style={styles.chapterList}>
           {selectedSubject.chapters.map((chapter) => {
@@ -1010,78 +1018,41 @@ function SubjectGrid({
 }
 
 /**
- * 「讲义阅读」入口（v1.52）：专区里的知识点是真题索引（无正文），带正文的讲义在
- * ex-408-grad 轨道（25 章级知识点，来自"计算机考研杂货铺"）。按当前科目跳到该科
- * 讲义的章节清单（quiz/chapter → quiz/read）。参数走 nav-pending（同名路由防冻结，
- * 见 lib/nav-pending.ts）；无对应阶段（未知科目/内容未加载）时隐藏。
- */
-function GradLessonEntry({ subject }: { subject: Exam408SubjectSummary }) {
-  const { colors, dark } = useTheme();
-  const styles = useMemo(() => makeStyles(colors, dark), [colors, dark]);
-  const gradTrack = useLearningTrack("ex-408-grad");
-  const gradStageKey = exam408GradStageForSubject(subject.key);
-  const gradStage = gradTrack?.stages.find((stage) => stage.key === gradStageKey);
-  useEffect(() => {
-    recordCrumb("408-lesson-entry", {
-      subject: subject.key,
-      gradStageKey: gradStageKey ?? "(null)",
-      gradStageFound: Boolean(gradStage),
-      topics: gradStage?.topics.length ?? 0,
-      rendered: Boolean(gradStage && gradStage.topics.length > 0),
-    });
-  }, [subject.key, gradStageKey, gradStage?.topics.length, gradStage]);
-  if (!gradStage || gradStage.topics.length === 0) return null;
-  const tone = subjectTone(subject, colors, dark);
-
-  const openLesson = () => {
-    if (!gradTrack) return;
-    setNavPendingParams("quiz-chapter", {
-      track: gradTrack.slug,
-      stage: gradStage.key,
-    });
-    router.push(
-      `/quiz/chapter?track=${encodeURIComponent(gradTrack.slug)}&stage=${encodeURIComponent(gradStage.key)}` as never,
-    );
-  };
-
-  return (
-    <PressableScale
-      haptic
-      scaleTo={0.985}
-      onPress={openLesson}
-      style={[styles.lessonEntry, { borderColor: `${tone.color}35` }]}
-      accessibilityRole="button"
-      accessibilityLabel={`阅读${subject.title}讲义，共 ${gradStage.topics.length} 章正文`}
-    >
-      <View style={[styles.lessonEntryIcon, { backgroundColor: tone.soft }]}>
-        <ThemedIcon name="book-outline" size={20} color={tone.color} />
-      </View>
-      <View style={styles.lessonEntryBody}>
-        <Text style={styles.lessonEntryTitle}>{subject.title} · 讲义阅读</Text>
-        <Text style={styles.lessonEntryMeta} numberOfLines={1}>
-          {gradStage.topics.length} 章正文讲解 · 概念 / 机制 / 易错点
-        </Text>
-      </View>
-      <ThemedIcon name="chevron-forward" size={18} color={colors.textFaint} />
-    </PressableScale>
-  );
-}
-
-/**
- * 「学习方式」三入口（v1.55 / P11）：知识精读 / 交互演示 / 刷卡背诵。
+ * 「学习方式」四入口（v2.9.3）：学习法 / 知识精读 / 交互演示 / 刷卡背诵。
  *
- * 为什么放在 Tab 之外：这三个能力不是「某一科」或「某一 Tab」的附属——用户可能只想看动图、
- * 只想背卡，或按科目读长文；入口必须一进专区就能看到，且在学习与刷题视角下都不重复渲染。
- * 精读入口不带 subject 参数：目录页（exam-408-study）自带科目切换，未选科目也能进。
+ * 为什么把「学习法」放在第一位：用户真正缺的不是又一个内容入口，而是“今天该先做什么”。
+ * 这里的 meta 直接使用真实刷卡/套卷数据生成下一步；点进去看到的不是静态鸡汤，而是
+ * 可执行、可跳转、可加入今日计划的 408 学习闭环。
  */
 function LearningModes({
   styles,
   colors,
+  board,
+  attempts,
+  loading,
 }: {
   styles: ReturnType<typeof makeStyles>;
   colors: ThemeColors;
+  board: Exam408CardStatsBoard | null;
+  attempts: PaperAttemptRecord[];
+  loading: boolean;
 }) {
+  const loop = useMemo(
+    () => exam408LoopSnapshot({ board, attempts }),
+    [board, attempts],
+  );
   const entries = [
+    {
+      key: "method",
+      icon: "compass-outline" as const,
+      ios: "safari",
+      title: "学习法",
+      meta: loading ? "正在生成今日路径" : loop.next.title,
+      tint: colors.warning,
+      soft: colors.warningSoft,
+      href: "/exam-408-method" as const,
+      accessibilityLabel: "打开 408 四步学习法与今日学习路径",
+    },
     {
       key: "study",
       icon: "library-outline" as const,
@@ -1118,7 +1089,7 @@ function LearningModes({
   ];
   return (
     <View style={styles.learningModes}>
-      <SectionHead title="学习方式" meta="长读 / 看动图 / 刷记忆" />
+      <SectionHead title="学习方式" meta="方法 / 长读 / 动图 / 记忆" />
       <View style={styles.learningModesRow}>
         {entries.map((entry) => (
           <PressableScale
@@ -1149,7 +1120,6 @@ function LearningModes({
     </View>
   );
 }
-
 function SubjectSummary({
   subject,
   mode,
@@ -1754,10 +1724,11 @@ const makeStyles = (colors: ThemeColors, dark: boolean) =>
     },
     navNoticeText: { ...typography.caption, color: colors.danger, flex: 1, lineHeight: 18 },
     learningModes: { gap: spacing.sm },
-    learningModesRow: { flexDirection: "row", gap: spacing.sm },
+    learningModesRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
     learningModeCard: {
-      flex: 1,
-      minHeight: 128,
+      flexBasis: "47%",
+      flexGrow: 1,
+      minHeight: 118,
       gap: 6,
       borderRadius: 20,
       padding: 13,
@@ -1792,26 +1763,6 @@ const makeStyles = (colors: ThemeColors, dark: boolean) =>
       alignItems: "center",
       justifyContent: "center",
     },
-    lessonEntry: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: spacing.md,
-      borderRadius: radius.card,
-      padding: spacing.md,
-      backgroundColor: colors.surfaceStrong,
-      borderWidth: StyleSheet.hairlineWidth * 2,
-      ...shadows.card,
-    },
-    lessonEntryIcon: {
-      width: 44,
-      height: 44,
-      borderRadius: 15,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    lessonEntryBody: { flex: 1, gap: 2 },
-    lessonEntryTitle: { ...typography.headline, color: colors.text },
-    lessonEntryMeta: { ...typography.caption, color: colors.textMuted },
     chapterList: { gap: spacing.md },
     chapterCard: {
       minHeight: 112,

@@ -346,6 +346,8 @@ function ThemedShell({ tier }: { tier: DeviceTier }) {
         <Stack.Screen name="quiz/review" />
         <Stack.Screen name="quiz/session" options={{ animation: "fade_from_bottom" }} />
         <Stack.Screen name="exam-408" />
+        {/* v2.9.3：408 学习法（四步闭环 + 真实数据推荐的下一步） */}
+        <Stack.Screen name="exam-408-method" />
         {/* P2-3：全局搜索（本地内容库 + 408 搜索），从学习页 / 408 专区 header 进入 */}
         <Stack.Screen name="search" options={{ animation: "fade_from_bottom" }} />
         {/* v1.55：408 精读（cs408 镜像）—— 目录 + 一屏一节阅读页 */}
