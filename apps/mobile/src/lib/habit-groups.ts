@@ -1,10 +1,11 @@
 export type HabitPeriodKey = "morning" | "day" | "evening" | "any";
 
-export const HABIT_PERIOD_META: { key: HabitPeriodKey; label: string }[] = [
-  { key: "morning", label: "早晨" },
-  { key: "day", label: "白天" },
-  { key: "evening", label: "晚上" },
-  { key: "any", label: "未设时间" },
+export const HABIT_PERIOD_META: { key: HabitPeriodKey; label: string; range: string }[] = [
+  { key: "morning", label: "早晨", range: "05:00–12:00" },
+  { key: "day", label: "白天", range: "12:00–18:00" },
+  { key: "evening", label: "晚上", range: "18:00–次日 05:00" },
+  /** 「未设时间」不展示时段说明，避免和标题重复 */
+  { key: "any", label: "未设时间", range: "" },
 ];
 
 /** HH:MM → 当天分钟数；非法返回 null */
@@ -33,7 +34,7 @@ export function habitPeriodOf(remindStart: string | null | undefined): HabitPeri
  */
 export function groupHabitsByPeriod<T extends { remindStart?: string | null; sortOrder?: number }>(
   habits: readonly T[]
-): { key: HabitPeriodKey; label: string; items: T[] }[] {
+): { key: HabitPeriodKey; label: string; range: string; items: T[] }[] {
   const buckets = new Map<HabitPeriodKey, T[]>();
   for (const key of HABIT_PERIOD_META.map((m) => m.key)) buckets.set(key, []);
   for (const h of habits) buckets.get(habitPeriodOf(h.remindStart))?.push(h);

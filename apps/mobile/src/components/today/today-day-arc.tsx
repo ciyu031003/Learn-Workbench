@@ -57,6 +57,7 @@ export function TodayDayArc({
   focusLabel,
   taskRatio,
   streak,
+  ctaLabel = "开始 25 分钟专注",
   onStartFocus,
 }: {
   /** 今日专注块的圆点（不超过 3 个） */
@@ -70,6 +71,8 @@ export function TodayDayArc({
   /** 任务完成（2/3，没任务时「—」） */
   taskRatio: string;
   streak: number;
+  /** 主 CTA 文案（随状态变化：开始 / 再专注一轮）；默认「开始 25 分钟专注」 */
+  ctaLabel?: string;
   onStartFocus: () => void;
 }) {
   const { colors } = useTheme();
@@ -207,9 +210,11 @@ export function TodayDayArc({
         }}
         style={({ pressed }) => [styles.cta, pressed && styles.ctaPressed]}
         accessibilityRole="button"
-        accessibilityLabel="开始 25 分钟专注"
+        accessibilityLabel={ctaLabel}
       >
-        <Text style={styles.ctaText}>开始 25 分钟专注</Text>
+        <Text style={styles.ctaText} numberOfLines={1}>
+          {ctaLabel}
+        </Text>
         <Icon name="chevron" size={ICON_SIZE.sm} weight="bold" color="#FFFFFF" />
       </Pressable>
     </View>

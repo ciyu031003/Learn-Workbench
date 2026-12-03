@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Animated, { FadeInDown, LinearTransition } from "react-native-reanimated";
-import { spacing, typography } from "@/theme/tokens";
+import { spacing, tabularNums, typography } from "@/theme/tokens";
 import {
   RefreshControl,
   ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
@@ -321,6 +321,11 @@ const last7 = useMemo(() => {
 
   const scheduledToday = habits.filter((h) => isScheduled(h.schedule, today)).length;
   const habitGroups = useMemo(() => groupHabitsByPeriod(habits), [habits]);
+  /** 分组在整体列表里的起始下标（分组最多 4 个，前缀和按不可变方式计算） */
+  const groupOffsets = useMemo(
+    () => habitGroups.map((_, i) => habitGroups.slice(0, i).reduce((n, g) => n + g.items.length, 0)),
+    [habitGroups]
+  );
   const doneToday = habits.filter((h) => {
     if (!isScheduled(h.schedule, today)) return false;
     const v = logMap.get(`${h.id}|${todayKey}`);
@@ -333,7 +338,16 @@ const last7 = useMemo(() => {
       <ScreenHeaderStickyBar title="习惯" scrollY={headerScroll.scrollY} />
       <Animated.ScrollView onScroll={headerScroll.onScroll} scrollEventThrottle={16} style={styles.scroll} contentContainerStyle={[styles.content, { paddingBottom: tabBarSpace }]} showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl {...pullControl} />}>
-        <ScreenHeaderLargeTitle title="习惯" subtitle={`今日 ${doneToday}/${scheduledToday} 已完成`} />
+        <ScreenHeaderLargeTitle
+          title="习惯"
+          subtitle={
+            scheduledToday === 0
+              ? habits.length === 0
+                ? "先建一个每天想坚持的小事"
+                : "今天没有排期的习惯"
+              : `今日 ${doneToday}/${scheduledToday} 已完成`
+          }
+        />
 
       <PressableScale style={styles.addBtn} haptic onPress={() => setSheetOpen(true)}>
         <ThemedIcon name="add" size={17} color={colors.primary} />
@@ -385,19 +399,26 @@ const last7 = useMemo(() => {
             </View>
           ) : null}
           {habitGroups.map((group, groupIndex) => {
-          const groupOffset = habitGroups
-            .slice(0, groupIndex)
-            .reduce((n, g) => n + g.items.length, 0);
-          const groupDone = group.items.filter((h) => {
+          const groupOffset = groupOffsets[groupIndex] ?? 0;
+          // 分母只算今天排期的习惯，否则「今日不排期」的项会让分组进度永远到不了满
+          const scheduledItems = group.items.filter((h) => isScheduled(h.schedule, today));
+          const groupDone = scheduledItems.filter((h) => {
             const v = logMap.get(`${h.id}|${todayKey}`);
             return v !== undefined && isHabitDone(h, v);
           }).length;
           return (
             <View key={group.key} style={styles.habitGroup}>
               <View style={styles.groupHead}>
-                <Text style={styles.groupTitle}>{group.label}</Text>
-                <Text style={styles.groupCount}>
-                  {groupDone}/{group.items.length}
+                <View style={styles.groupHeadLeft}>
+                  <Text style={styles.groupTitle}>{group.label}</Text>
+                  {group.range ? (
+                    <Text style={styles.groupRange} numberOfLines={1}>
+                      {group.range}
+                    </Text>
+                  ) : null}
+                </View>
+                <Text style={[styles.groupCount, scheduledItems.length === 0 && styles.groupCountOff]}>
+                  {scheduledItems.length === 0 ? "今日无排期" : `${groupDone}/${scheduledItems.length}`}
                 </Text>
               </View>
               {group.items.map((h, j) => {
@@ -627,13 +648,17 @@ const makeStyles = (colors: ThemeColors) =>
     habitGroup: { gap: 10, marginTop: 2 },
     groupHead: {
       flexDirection: "row",
-      alignItems: "baseline",
+      alignItems: "center",
       justifyContent: "space-between",
+      gap: 10,
       paddingHorizontal: 2,
       marginTop: spacing.xs,
     },
+    groupHeadLeft: { flexDirection: "row", alignItems: "baseline", gap: 8, flexShrink: 1 },
     groupTitle: { ...typography.section, color: colors.text },
-    groupCount: { ...typography.meta, color: colors.textMuted },
+    groupRange: { ...typography.meta, color: colors.textMuted, flexShrink: 1 },
+    groupCount: { ...typography.meta, color: colors.textMuted, ...tabularNums },
+    groupCountOff: { ...typography.micro, color: colors.textMuted },
     addBtn: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: colors.primarySoft, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 9 },
     addBtnText: { ...typography.callout, color: colors.primary, fontWeight: "800" },
     loading: { marginTop: 24, alignSelf: "center" },

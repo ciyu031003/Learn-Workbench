@@ -167,6 +167,7 @@ export default function TodayScreen() {
           focusLabel={focusTodayLabel}
           taskRatio={taskRatioLabel}
           streak={streak}
+          ctaLabel={focusMinutesToday > 0 ? "再专注 25 分钟" : "开始 25 分钟专注"}
           onStartFocus={openQuickStart}
         />
 

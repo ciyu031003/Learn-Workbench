@@ -27,6 +27,7 @@ describe("groupHabitsByPeriod", () => {
     ];
     const groups = groupHabitsByPeriod(habits);
     expect(groups.map((g) => g.key)).toEqual(["morning", "day", "evening", "any"]);
+    expect(groups.map((g) => g.range)).toEqual(["05:00–12:00", "12:00–18:00", "18:00–次日 05:00", ""]);
     expect(groups[0].items.map((h) => h.id)).toEqual([4, 2]);
     expect(groups[3].items.map((h) => h.id)).toEqual([3]);
   });
