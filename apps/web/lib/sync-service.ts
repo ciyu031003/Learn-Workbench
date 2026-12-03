@@ -723,7 +723,8 @@ export async function collectChangesSince(
   {
     const { rows } = await q(
       `SELECT id, client_id AS cid, name, icon, is_boolean AS ib, target_value AS tv, unit,
-              schedule, color, sort_order AS so, updated_at AS u, deleted_at AS d
+              schedule, color, sort_order AS so, remind_start AS rs, remind_end AS re,
+              updated_at AS u, deleted_at AS d
        FROM habits WHERE user_id = $1 AND (updated_at > $2 OR deleted_at > $2)`,
       [uid, since]
     );
@@ -734,7 +735,7 @@ export async function collectChangesSince(
           id: r.id, clientId: r.cid, name: r.name, icon: r.icon, isBoolean: r.ib,
           targetValue: r.tv === null ? null : Number(r.tv), unit: r.unit,
           schedule: Array.isArray(r.schedule) ? r.schedule.map(Number) : [0, 1, 2, 3, 4, 5, 6],
-          color: r.color, sortOrder: r.so,
+          color: r.color, sortOrder: r.so, remindStart: r.rs, remindEnd: r.re,
         },
         del ?? r.u));
     }

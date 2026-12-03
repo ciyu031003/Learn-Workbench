@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Animated, { FadeInDown, LinearTransition } from "react-native-reanimated";
-import { typography } from "@/theme/tokens";
+import { spacing, typography } from "@/theme/tokens";
 import {
   RefreshControl,
   ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
@@ -39,6 +39,7 @@ import { fromDateKey, isScheduled, toDateKey } from "@learn-workbench/shared/dat
 import { todayISOInZone } from "@learn-workbench/shared/domains";
 import { computeHabitStats, habitTimeLabel, isHabitDone, normalizeHabitTime } from "@learn-workbench/shared/pure";
 import { friendlyError } from "@/lib/friendly-error";
+import { groupHabitsByPeriod } from "@/lib/habit-groups";
 import { habitTaskTitle, nextHabitToggle } from "@/lib/today-plan";
 
 /**
@@ -89,6 +90,31 @@ export default function HabitsScreen() {
 
   const headers = (): Record<string, string> => (token ? { Authorization: `Bearer ${token}` } : {});
 
+  /** 首次网络失败时用 store 兜底：冷启动离线也能看到上次同步的习惯与打卡 */
+  const apiHydratedRef = useRef(false);
+  const hydrateFromLocal = useCallback(() => {
+    if (apiHydratedRef.current) return;
+    const state = useAppStore.getState();
+    if (state.habits.length === 0) return;
+    const localHabits = state.habits;
+    setHabits(
+      localHabits.map((h) => ({
+        ...h,
+        remindStart: h.remindStart ?? null,
+        remindEnd: h.remindEnd ?? null,
+      }))
+    );
+    const idByClient = new Map(localHabits.map((h) => [h.clientId, h.id]));
+    setLogs(
+      state.habitLogs.flatMap((l) => {
+        const habitId = idByClient.get(l.habitClientId);
+        return habitId === undefined
+          ? []
+          : [{ habitId, logDate: l.logDate, value: l.value, note: l.note }];
+      })
+    );
+  }, []);
+
   const load = useCallback(async () => {
     try {
       const r = await fetch(getApiUrl() + "/api/habits", { headers: headers() });
@@ -96,14 +122,17 @@ export default function HabitsScreen() {
       if (r.ok) {
         setHabits(Array.isArray(d.habits) ? d.habits : []);
         setLogs(Array.isArray(d.logs) ? d.logs : []);
+        apiHydratedRef.current = true;
+      } else {
+        hydrateFromLocal();
       }
     } catch {
-      // 离线保持现状
+      hydrateFromLocal();
     } finally {
       setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
+  }, [token, hydrateFromLocal]);
 
   useEffect(() => {
     const t = setTimeout(() => void load(), 0);
@@ -291,6 +320,7 @@ const last7 = useMemo(() => {
   };
 
   const scheduledToday = habits.filter((h) => isScheduled(h.schedule, today)).length;
+  const habitGroups = useMemo(() => groupHabitsByPeriod(habits), [habits]);
   const doneToday = habits.filter((h) => {
     if (!isScheduled(h.schedule, today)) return false;
     const v = logMap.get(`${h.id}|${todayKey}`);
@@ -354,7 +384,24 @@ const last7 = useMemo(() => {
               </View>
             </View>
           ) : null}
-          {habits.map((h, i) => {
+          {habitGroups.map((group, groupIndex) => {
+          const groupOffset = habitGroups
+            .slice(0, groupIndex)
+            .reduce((n, g) => n + g.items.length, 0);
+          const groupDone = group.items.filter((h) => {
+            const v = logMap.get(`${h.id}|${todayKey}`);
+            return v !== undefined && isHabitDone(h, v);
+          }).length;
+          return (
+            <View key={group.key} style={styles.habitGroup}>
+              <View style={styles.groupHead}>
+                <Text style={styles.groupTitle}>{group.label}</Text>
+                <Text style={styles.groupCount}>
+                  {groupDone}/{group.items.length}
+                </Text>
+              </View>
+              {group.items.map((h, j) => {
+              const i = groupOffset + j;
           const v = logMap.get(`${h.id}|${todayKey}`);
           const done = v !== undefined && isHabitDone(h, v);
           const st = computeHabitStats(h, logs, today);
@@ -457,6 +504,9 @@ const last7 = useMemo(() => {
             </Card>
             </Pressable>
             </Animated.View>
+          );
+              })}
+            </View>
           );
           })}
         </>
@@ -574,6 +624,16 @@ const makeStyles = (colors: ThemeColors) =>
     root: { flex: 1 },
   scroll: { flex: 1, backgroundColor: "transparent" },
     content: { padding: 16, gap: 12 },
+    habitGroup: { gap: 10, marginTop: 2 },
+    groupHead: {
+      flexDirection: "row",
+      alignItems: "baseline",
+      justifyContent: "space-between",
+      paddingHorizontal: 2,
+      marginTop: spacing.xs,
+    },
+    groupTitle: { ...typography.section, color: colors.text },
+    groupCount: { ...typography.meta, color: colors.textMuted },
     addBtn: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: colors.primarySoft, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 9 },
     addBtnText: { ...typography.callout, color: colors.primary, fontWeight: "800" },
     loading: { marginTop: 24, alignSelf: "center" },

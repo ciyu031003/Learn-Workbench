@@ -94,6 +94,8 @@ export interface LocalHabit {
   schedule: number[];
   color: string;
   sortOrder: number;
+  remindStart?: string | null;
+  remindEnd?: string | null;
   updatedAt?: string;
 }
 
@@ -1078,6 +1080,8 @@ export const useAppStore = create<AppState>()(
                   })(),
                   color: /^#[0-9a-fA-F]{6}$/.test(color) ? color : "#6366f1",
                   sortOrder: nval(p.sortOrder),
+                  remindStart: snull(p.remindStart),
+                  remindEnd: snull(p.remindEnd),
                   updatedAt: c.updatedAt,
                 };
                 const idx = habits.findIndex((x) => (x.clientId || "srv-" + x.id) === c.entityId);
