@@ -85,6 +85,34 @@ describe("local mutations queue pending changes", () => {
     });
   });
 
+  it("setHabitLog 本地 upsert / 清零都进入 habitLogs 队列", () => {
+    useAppStore.getState().setHabitLog("habit-1", "2026-12-04", 2, "两杯水");
+    const after = useAppStore.getState();
+    expect(after.habitLogs[0]).toMatchObject({
+      entityId: "habit-1|2026-12-04",
+      habitClientId: "habit-1",
+      logDate: "2026-12-04",
+      value: 2,
+      note: "两杯水",
+    });
+    expect(after.pendingChanges[0]).toMatchObject({
+      entityType: "habitLogs",
+      entityId: "habit-1|2026-12-04",
+      operation: "UPDATE",
+      payload: expect.objectContaining({ value: 2, note: "两杯水" }),
+    });
+
+    useAppStore.getState().setHabitLog("habit-1", "2026-12-04", 0);
+    const cleared = useAppStore.getState();
+    expect(cleared.habitLogs).toHaveLength(0);
+    expect(cleared.pendingChanges[0]).toMatchObject({
+      entityType: "habitLogs",
+      entityId: "habit-1|2026-12-04",
+      operation: "DELETE",
+      payload: null,
+    });
+  });
+
   it("addTask 支持业务日期，renameTask 改名并排队同步", () => {
     useAppStore.getState().addTask("[习惯] 阅读", "review", "2026-12-03");
     const task = useAppStore.getState().tasks.find((t) => t.title === "[习惯] 阅读");

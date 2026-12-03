@@ -31,7 +31,7 @@ import { haptics } from "@/lib/haptics";
 import { useTheme } from "@/theme";
 import { usePullRefresh } from "@/lib/use-pull-refresh";
 import type { ThemeColors } from "@/theme/tokens";
-import { useAppStore } from "@/store/app-store";
+import { uid, useAppStore } from "@/store/app-store";
 import { getApiUrl } from "@/config";
 import type { Habit, HabitLog } from "@learn-workbench/shared/schemas";
 import { HABIT_TEMPLATES } from "@learn-workbench/shared/labels";
@@ -59,6 +59,7 @@ export default function HabitsScreen() {
   const tasks = useAppStore((s) => s.tasks);
   const addTask = useAppStore((s) => s.addTask);
   const renameTask = useAppStore((s) => s.renameTask);
+  const setHabitLog = useAppStore((s) => s.setHabitLog);
   const removeTask = useAppStore((s) => s.removeTask);
   const [habits, setHabits] = useState<HabitRow[]>([]);
   const [logs, setLogs] = useState<HabitLog[]>([]);
@@ -152,6 +153,19 @@ const last7 = useMemo(() => {
       setBursts((b) => ({ ...b, [h.id]: (b[h.id] ?? 0) + 1 }));
     } else haptics.light();
     setBusy(h.id);
+    /** 有 clientId：本地写 + 入队，断网时由同步引擎补写 */
+    if (h.clientId) {
+      const nextValue = next.action === "clear" ? 0 : next.value;
+      setHabitLog(h.clientId, todayKey, nextValue);
+      setLogs((prev) => {
+        const rest = prev.filter((l) => !(l.habitId === h.id && String(l.logDate).slice(0, 10) === todayKey));
+        return nextValue > 0
+          ? [...rest, { habitId: h.id, logDate: todayKey, value: nextValue, note: null }]
+          : rest;
+      });
+      setBusy(null);
+      return;
+    }
     try {
       const r = next.action === "clear"
         ? await fetch(`${getApiUrl()}/api/habits/logs?habitId=${h.id}&date=${todayKey}`, { method: "DELETE", headers: headers() })
@@ -194,6 +208,7 @@ const last7 = useMemo(() => {
           targetValue: isBoolean ? null : Number(targetValue) || null,
           remindStart: s,
           remindEnd: e,
+          ...(editingId === null ? { clientId: uid() } : {}),
         }),
       });
       if (!r.ok) {

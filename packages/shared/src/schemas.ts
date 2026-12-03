@@ -1319,6 +1319,8 @@ export const habitScheduleSchema = z.array(z.number().int().min(0).max(6));
 
 export const habitSchema = z.object({
   id: z.number(),
+  /** 跨端稳定 ID；习惯打卡离线队列用它拼 entityId */
+  clientId: z.string().optional(),
   name: z.string(),
   icon: z.string().nullable(),
   isBoolean: z.boolean(),

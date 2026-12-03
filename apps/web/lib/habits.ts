@@ -15,7 +15,7 @@ export interface Scope {
   anonId: string | null;
 }
 
-const HABIT_COLS = `id, name, icon, is_boolean AS "isBoolean", target_value AS "targetValue",
+const HABIT_COLS = `id, client_id AS "clientId", name, icon, is_boolean AS "isBoolean", target_value AS "targetValue",
   unit, schedule, color, sort_order AS "sortOrder", remind_start AS "remindStart",
   remind_end AS "remindEnd", archived_at AS "archivedAt", updated_at AS "updatedAt"`;
 

@@ -35,6 +35,8 @@ import { makeStyles } from "./today-styles";
 /** 今日习惯的渲染行（标题已被任务覆盖的习惯不进这一列，见 linkedHabitNames 过滤）。 */
 export type TodayHabitRow = {
   id: number;
+  /** 习惯跨端稳定 ID；有它时打卡走本地离线队列 */
+  clientId: string | null;
   name: string;
   icon: string | null;
   color: string;
@@ -90,6 +92,7 @@ export function useTodayScreen() {
   const topicProgress = useAppStore((s) => s.progress);
   const checkinToday = useAppStore((s) => s.checkinToday);
   const toggleTaskDone = useAppStore((s) => s.toggleTaskDone);
+  const setHabitLog = useAppStore((s) => s.setHabitLog);
   const aiTip = useAppStore((s) => s.aiTip);
   const setAiTip = useAppStore((s) => s.setAiTip);
   const token = useAppStore((s) => s.token);
@@ -204,6 +207,7 @@ export function useTodayScreen() {
             const done = v !== undefined && isHabitDone(h, v);
             return {
               id: h.id,
+              clientId: h.clientId ?? null,
               name: h.name,
               icon: h.icon ?? null,
               color: h.color,
@@ -348,6 +352,11 @@ export function useTodayScreen() {
     setHabitRows((rows) =>
       rows.map((r) => (r.id === habit.id ? { ...r, done: nextDone, value: nextValue } : r))
     );
+    /** 有 clientId：本地落库 + 入队，断网也不丢；同步引擎负责补写 */
+    if (habit.clientId) {
+      setHabitLog(habit.clientId, today, nextValue);
+      return;
+    }
     try {
       const r =
         nextValue === 0

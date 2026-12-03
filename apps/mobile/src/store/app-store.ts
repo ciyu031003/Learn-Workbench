@@ -179,6 +179,11 @@ interface AppState {
   renameTask: (id: number, title: string) => void;
   /** 删除任务并排队同步（删除习惯时清理当天未完成的联动任务） */
   removeTask: (id: number) => void;
+  /**
+   * 本地写习惯打卡并排队同步。
+   * entityId = `<habitClientId>|<YYYY-MM-DD>`；value <= 0 表示删除当天记录。
+   */
+  setHabitLog: (habitClientId: string, logDate: string, value: number, note?: string | null) => void;
   toggleTaskDone: (id: number) => void;
   addLog: (kind: LogKind, title: string, content: string) => void;
   checkinToday: () => void;
@@ -383,6 +388,59 @@ export const useAppStore = create<AppState>()(
           };
           return {
             tasks: s.tasks.filter((t) => t.id !== id),
+            pendingChanges: [change, ...s.pendingChanges],
+          };
+        }),
+
+      setHabitLog: (habitClientId, logDate, value, note) =>
+        set((s) => {
+          const cid = habitClientId.trim();
+          const date = logDate.slice(0, 10);
+          if (!cid || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return s;
+          const entityId = cid + "|" + date;
+          const now = new Date().toISOString();
+          const nextValue = Number.isFinite(value) ? Math.max(0, value) : 0;
+
+          if (nextValue <= 0) {
+            const change: PendingChange = {
+              changeId: uid(),
+              ownerUserId: s.ownerUserId,
+              entityType: "habitLogs",
+              entityId,
+              operation: "DELETE",
+              version: 1,
+              payload: null,
+              updatedAt: now,
+            };
+            return {
+              habitLogs: s.habitLogs.filter((x) => x.entityId !== entityId),
+              pendingChanges: [change, ...s.pendingChanges],
+            };
+          }
+
+          const log: LocalHabitLog = {
+            entityId,
+            habitClientId: cid,
+            logDate: date,
+            value: nextValue,
+            note: note?.trim() ? note.trim().slice(0, 500) : null,
+            updatedAt: now,
+          };
+          const exists = s.habitLogs.some((x) => x.entityId === entityId);
+          const change: PendingChange = {
+            changeId: uid(),
+            ownerUserId: s.ownerUserId,
+            entityType: "habitLogs",
+            entityId,
+            operation: "UPDATE",
+            version: 1,
+            payload: { habitClientId: cid, logDate: date, value: nextValue, note: log.note },
+            updatedAt: now,
+          };
+          return {
+            habitLogs: exists
+              ? s.habitLogs.map((x) => (x.entityId === entityId ? log : x))
+              : [...s.habitLogs, log],
             pendingChanges: [change, ...s.pendingChanges],
           };
         }),
@@ -1004,7 +1062,7 @@ export const useAppStore = create<AppState>()(
                 const color = sval(p.color, "#6366f1");
                 const habit: LocalHabit = {
                   id: nval(p.id, nextId()),
-                  clientId: c.entityId.startsWith("srv-") ? undefined : c.entityId,
+                  clientId: c.entityId,
                   name: sval(p.name, "习惯"),
                   icon: snull(p.icon),
                   isBoolean: typeof p.isBoolean === "boolean" ? p.isBoolean : true,

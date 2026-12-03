@@ -57,6 +57,9 @@ describe("POST /api/habits", () => {
     // isBoolean 默认 true；schedule 默认全年 7 天
     expect(args[3]).toBe(true);
     expect(args[6]).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    // 未传 clientId 时服务端必须补一个，否则 habit_logs 无法进入同步
+    expect(typeof args[11]).toBe("string");
+    expect(String(args[11]).length).toBeGreaterThan(8);
   });
 
   it("stores target for quantitative habits and drops it for boolean ones", async () => {
@@ -67,6 +70,18 @@ describe("POST /api/habits", () => {
     const args = queryMock.mock.calls[0][1] as unknown[];
     expect(args[4]).toBe(8);
     expect(args[5]).toBe("杯");
+  });
+
+  it("persists clientId so habit logs can sync offline", async () => {
+    userScopeMock.mockResolvedValue({ uid: "u-1", anonId: null });
+    parseBodyMock.mockResolvedValue({ ok: true, data: { name: "阅读", clientId: "c-habit" } });
+    queryMock.mockResolvedValue({ rows: [{ id: 8, clientId: "c-habit" }] } as never);
+    const res = await POST(new Request("http://localhost", { method: "POST" }));
+    expect(res.status).toBe(201);
+    const sql = String(queryMock.mock.calls[0][0]);
+    const args = queryMock.mock.calls[0][1] as unknown[];
+    expect(sql).toContain('client_id AS "clientId"');
+    expect(args[11]).toBe("c-habit");
   });
 
   it("normalizes an invalid schedule to every day", async () => {

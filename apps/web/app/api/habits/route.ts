@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { dbErrorResponse } from "@/lib/api-error";
 import { pgPool } from "@/lib/db";
@@ -45,7 +46,9 @@ export async function POST(req: Request) {
   const color = typeof body.color === "string" && /^#[0-9a-fA-F]{6}$/.test(body.color) ? body.color : "#6366f1";
   const schedule = pickSchedule(body.schedule);
   const sortOrder = Math.max(0, Math.min(10000, Math.round(Number(body.sortOrder) || 0)));
-  const clientId = typeof body.clientId === "string" ? body.clientId.trim().slice(0, 200) || null : null;
+  const clientIdRaw = typeof body.clientId === "string" ? body.clientId.trim().slice(0, 200) : "";
+  /** 习惯必须有 client_id，habit_logs 才能按 <clientId>|<date> 稳定同步 */
+  const clientId = clientIdRaw || randomUUID();
   // 可选时间段（迁移 043）：非法/空 → null
   const remindStart = normalizeHabitTime(body.remindStart);
   const remindEnd = normalizeHabitTime(body.remindEnd);
@@ -58,7 +61,7 @@ export async function POST(req: Request) {
   if (scope.uid) {
     ({ rows } = await pgPool.query(
       `INSERT INTO habits (user_id, ${cols}) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-       RETURNING id, name, icon, is_boolean AS "isBoolean", target_value AS "targetValue",
+       RETURNING id, client_id AS "clientId", name, icon, is_boolean AS "isBoolean", target_value AS "targetValue",
                  unit, schedule, color, sort_order AS "sortOrder",
                  remind_start AS "remindStart", remind_end AS "remindEnd"`,
       [scope.uid, ...vals]
@@ -66,7 +69,7 @@ export async function POST(req: Request) {
   } else {
     ({ rows } = await pgPool.query(
       `INSERT INTO habits (user_id, anon_id, ${cols}) VALUES (NULL,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-       RETURNING id, name, icon, is_boolean AS "isBoolean", target_value AS "targetValue",
+       RETURNING id, client_id AS "clientId", name, icon, is_boolean AS "isBoolean", target_value AS "targetValue",
                  unit, schedule, color, sort_order AS "sortOrder",
                  remind_start AS "remindStart", remind_end AS "remindEnd"`,
       [scope.anonId, ...vals]
