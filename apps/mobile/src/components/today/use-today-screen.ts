@@ -191,39 +191,65 @@ export function useTodayScreen() {
   const habitOnlyRows = habitRows.filter((h) => !linkedHabitNames.has(h.name));
   const habitOnlyDone = habitOnlyRows.filter((h) => h.done).length;
 
+  /** 把 API / 本地 store 的习惯 + 打卡统一装配成今日渲染行 */
+  const buildHabitRows = useCallback(
+    (list: Habit[], logs: HabitLog[]): TodayHabitRow[] => {
+      const map = new Map<string, number>();
+      for (const l of logs) map.set(l.habitId + "|" + String(l.logDate).slice(0, 10), Number(l.value));
+      return list
+        .filter((h) => isScheduled(h.schedule, todayDate))
+        .map((h) => {
+          const v = map.get(h.id + "|" + today);
+          const done = v !== undefined && isHabitDone(h, v);
+          return {
+            id: h.id,
+            clientId: h.clientId ?? null,
+            name: h.name,
+            icon: h.icon ?? null,
+            color: h.color,
+            done,
+            streak: computeHabitStats(h, logs, todayDate).currentStreak,
+            value: v ?? 0,
+            isBoolean: h.isBoolean,
+            targetValue: h.targetValue ?? null,
+            unit: h.unit ?? null,
+          };
+        });
+    },
+    [today, todayDate]
+  );
+
+  /** 首次网络失败时用 store 兜底：冷启动离线也能看到上次同步的今日习惯 */
+  const habitApiHydratedRef = useRef(false);
+  const hydrateHabitsFromLocal = useCallback(() => {
+    if (habitApiHydratedRef.current) return;
+    const state = useAppStore.getState();
+    if (state.habits.length === 0) return;
+    const idByClient = new Map(state.habits.map((h) => [h.clientId, h.id]));
+    const logs: HabitLog[] = state.habitLogs.flatMap((l) => {
+      const habitId = idByClient.get(l.habitClientId);
+      return habitId === undefined
+        ? []
+        : [{ habitId, logDate: l.logDate, value: l.value, note: l.note }];
+    });
+    setHabitRows(buildHabitRows(state.habits, logs));
+  }, [buildHabitRows]);
+
   const loadHabits = useCallback(async () => {
     try {
       const res = await apiGetJson<{ habits?: Habit[]; logs?: HabitLog[] }>("/api/habits", { token });
-      if (!res.ok || !res.data) return;
+      if (!res.ok || !res.data) {
+        hydrateHabitsFromLocal();
+        return;
+      }
       const list: Habit[] = Array.isArray(res.data.habits) ? res.data.habits : [];
       const logs: HabitLog[] = Array.isArray(res.data.logs) ? res.data.logs : [];
-      const map = new Map<string, number>();
-      for (const l of logs) map.set(l.habitId + "|" + String(l.logDate).slice(0, 10), Number(l.value));
-      setHabitRows(
-        list
-          .filter((h) => isScheduled(h.schedule, todayDate))
-          .map((h) => {
-            const v = map.get(h.id + "|" + today);
-            const done = v !== undefined && isHabitDone(h, v);
-            return {
-              id: h.id,
-              clientId: h.clientId ?? null,
-              name: h.name,
-              icon: h.icon ?? null,
-              color: h.color,
-              done,
-              streak: computeHabitStats(h, logs, todayDate).currentStreak,
-              value: v ?? 0,
-              isBoolean: h.isBoolean,
-              targetValue: h.targetValue ?? null,
-              unit: h.unit ?? null,
-            };
-          })
-      );
+      setHabitRows(buildHabitRows(list, logs));
+      habitApiHydratedRef.current = true;
     } catch {
-      // 离线：保留上次
+      hydrateHabitsFromLocal();
     }
-  }, [token, today, todayDate]);
+  }, [token, buildHabitRows, hydrateHabitsFromLocal]);
 
   useEffect(() => {
     const t = setTimeout(() => void loadHabits(), 0);
