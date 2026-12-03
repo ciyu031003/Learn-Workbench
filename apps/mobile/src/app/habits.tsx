@@ -59,6 +59,7 @@ export default function HabitsScreen() {
   const tasks = useAppStore((s) => s.tasks);
   const addTask = useAppStore((s) => s.addTask);
   const renameTask = useAppStore((s) => s.renameTask);
+  const removeTask = useAppStore((s) => s.removeTask);
   const [habits, setHabits] = useState<HabitRow[]>([]);
   const [logs, setLogs] = useState<HabitLog[]>([]);
   const [loading, setLoading] = useState(true);
@@ -248,6 +249,11 @@ const last7 = useMemo(() => {
             try {
               const r = await fetch(getApiUrl() + "/api/habits/" + h.id, { method: "DELETE", headers: headers() });
               if (!r.ok) throw new Error("删除失败");
+              /** 只清理当天未完成的联动任务；已完成任务保留为当天记录 */
+              const linked = tasks.find(
+                (t) => t.taskDate === todayKey && t.title === habitTaskTitle(h.name) && !t.done
+              );
+              if (linked) removeTask(linked.id);
               await load();
             } catch (e) {
               Alert.alert("删除失败", friendlyError(e, "请稍后重试"));

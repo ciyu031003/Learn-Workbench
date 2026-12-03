@@ -177,6 +177,8 @@ interface AppState {
   addTask: (title: string, taskType: TaskType, taskDate?: string) => void;
   /** 重命名任务并排队同步（习惯改名时同步「[习惯] 名称」任务） */
   renameTask: (id: number, title: string) => void;
+  /** 删除任务并排队同步（删除习惯时清理当天未完成的联动任务） */
+  removeTask: (id: number) => void;
   toggleTaskDone: (id: number) => void;
   addLog: (kind: LogKind, title: string, content: string) => void;
   checkinToday: () => void;
@@ -362,6 +364,27 @@ export const useAppStore = create<AppState>()(
           return changed
             ? { tasks, pendingChanges: [changed, ...s.pendingChanges] }
             : { tasks };
+        }),
+
+      removeTask: (id) =>
+        set((s) => {
+          const task = s.tasks.find((t) => t.id === id);
+          if (!task) return s;
+          const now = new Date().toISOString();
+          const change: PendingChange = {
+            changeId: uid(),
+            ownerUserId: s.ownerUserId,
+            entityType: "tasks",
+            entityId: task.clientId || "srv-" + task.id,
+            operation: "DELETE",
+            version: 1,
+            payload: null,
+            updatedAt: now,
+          };
+          return {
+            tasks: s.tasks.filter((t) => t.id !== id),
+            pendingChanges: [change, ...s.pendingChanges],
+          };
         }),
 
       toggleTaskDone: (id) =>

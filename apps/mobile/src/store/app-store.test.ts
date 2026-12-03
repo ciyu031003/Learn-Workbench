@@ -69,6 +69,22 @@ describe("local mutations queue pending changes", () => {
     });
   });
 
+  it("removeTask 删除本地任务并排队 DELETE", () => {
+    useAppStore.getState().addTask("临时任务", "study");
+    const task = useAppStore.getState().tasks.find((x) => x.title === "临时任务");
+    if (!task) throw new Error("task not created");
+
+    useAppStore.getState().removeTask(task.id);
+    const after = useAppStore.getState();
+    expect(after.tasks.some((x) => x.id === task.id)).toBe(false);
+    expect(after.pendingChanges[0]).toMatchObject({
+      entityType: "tasks",
+      entityId: task.clientId,
+      operation: "DELETE",
+      payload: null,
+    });
+  });
+
   it("addTask 支持业务日期，renameTask 改名并排队同步", () => {
     useAppStore.getState().addTask("[习惯] 阅读", "review", "2026-12-03");
     const task = useAppStore.getState().tasks.find((t) => t.title === "[习惯] 阅读");
