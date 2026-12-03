@@ -21,13 +21,15 @@ import { loadLearningAttempts } from "@/lib/learning-progress";
 import { readCachedRoadmap } from "@/lib/roadmap";
 import { absoluteMediaUrl } from "@/lib/uploads";
 import { apiGetJson, apiRequest } from "@/lib/api-request";
-import { isScheduled } from "@learn-workbench/shared/dates";
+import { fromDateKey, isScheduled } from "@learn-workbench/shared/dates";
 import { computeStreak, todayISOInZone } from "@learn-workbench/shared/domains";
-import { isHabitDone } from "@learn-workbench/shared/pure";
+import { computeHabitStats, isHabitDone } from "@learn-workbench/shared/pure";
 import { summarizeLearningAttempts as summarizeLearningEvidence } from "@learn-workbench/shared/learning";
 import type { DailyTask, Habit, HabitLog } from "@learn-workbench/shared/schemas";
 import type { QuickStartChoice } from "@/components/quick-start-sheet";
 import { DEFAULT_FOCUS_GOAL_MINUTES, WEEKDAY_LABELS, buildWeekGrid, isoWeekNo, useDailyQuote, useTodayMotion } from "./today-widgets";
+import { habitCompletionValue, linkedHabitNameOf, nextHabitToggle, orderTodayTasks } from "@/lib/today-plan";
+import { syncLinkedHabitForTask } from "@/lib/habit-task-sync";
 import { makeStyles } from "./today-styles";
 
 /** 今日习惯的渲染行（标题已被任务覆盖的习惯不进这一列，见 linkedHabitNames 过滤）。 */
@@ -37,6 +39,13 @@ export type TodayHabitRow = {
   icon: string | null;
   color: string;
   done: boolean;
+  /** 当前连续天数（0 = 没有连续记录） */
+  streak: number;
+  /** 今日已记录值；布尔习惯为 0/1，量化习惯为实际进度 */
+  value: number;
+  isBoolean: boolean;
+  targetValue: number | null;
+  unit: string | null;
 };
 
 /**
@@ -143,8 +152,12 @@ export function useTodayScreen() {
   const quote = useDailyQuote();
   /** S5-1：业务日期统一东八区（shared/domains），不再用设备本地/UTC 拼日期 */
   const today = todayISOInZone();
-  /** isScheduled 需要 Date（按星期判定），字符串 key 只用于取数 */
-  const todayDate = useMemo(() => new Date(), []);
+  /**
+   * isScheduled 需要 Date（按星期判定），字符串 key 只用于取数。
+   * 必须跟随业务日期 today 变化：旧实现 `useMemo(() => new Date(), [])` 会把日期钉在挂载那一刻，
+   * App 跨过 0 点后仍按昨天的星期过滤「今日习惯」。
+   */
+  const todayDate = useMemo(() => fromDateKey(today), [today]);
   const h = now.getHours();
   const greet = h < 6 ? "夜深了" : h < 11 ? "早上好" : h < 14 ? "中午好" : h < 18 ? "下午好" : "晚上好";
   /** Hero 的一行日期（v2：问候 + 日期 + 打卡数 + 本周 7 格） */
@@ -155,7 +168,11 @@ export function useTodayScreen() {
   /** 本周 7 格：周一 → 周日，业务日期（东八区）参与比较 */
   const week = useMemo(() => buildWeekGrid(today), [today]);
 
-  const todayTasks = tasks.filter((t) => t.taskDate === today);
+  /** 今日任务：未完成排前面（同状态保持创建顺序），避免已完成任务占满「三件事」把待办挤下去 */
+  const todayTasks = useMemo(
+    () => orderTodayTasks(tasks.filter((t) => t.taskDate === today)),
+    [tasks, today]
+  );
   const todayDone = todayTasks.filter((t) => t.done).length;
 
   /** 已经在任务里出现过的习惯（标题形如「[习惯] 名称」） */
@@ -163,7 +180,7 @@ export function useTodayScreen() {
     () =>
       new Set(
         todayTasks
-          .map((t) => (t.title?.startsWith("[习惯] ") ? t.title.slice(5).trim() : null))
+          .map((t) => linkedHabitNameOf(t.title))
           .filter((v): v is string => Boolean(v))
       ),
     [todayTasks]
@@ -184,7 +201,19 @@ export function useTodayScreen() {
           .filter((h) => isScheduled(h.schedule, todayDate))
           .map((h) => {
             const v = map.get(h.id + "|" + today);
-            return { id: h.id, name: h.name, icon: h.icon ?? null, color: h.color, done: v !== undefined && isHabitDone(h, v) };
+            const done = v !== undefined && isHabitDone(h, v);
+            return {
+              id: h.id,
+              name: h.name,
+              icon: h.icon ?? null,
+              color: h.color,
+              done,
+              streak: computeHabitStats(h, logs, todayDate).currentStreak,
+              value: v ?? 0,
+              isBoolean: h.isBoolean,
+              targetValue: h.targetValue ?? null,
+              unit: h.unit ?? null,
+            };
           })
       );
     } catch {
@@ -307,24 +336,80 @@ export function useTodayScreen() {
     }
   };
 
-  /** 首页直接给习惯打卡（乐观 + 失败回滚） */
-  const toggleHabit = async (id: number, done: boolean) => {
-    setHabitRows((rows) => rows.map((r) => (r.id === id ? { ...r, done: !done } : r)));
+  /**
+   * 写入习惯进度（乐观 + 失败回滚）。
+   *
+   * 旧实现只支持布尔打卡，量化习惯（8 杯水 / 30 页书）点一次仍写 1，
+   * 永远到不了 target。这里统一接收目标值：0 = 删除记录，其余 = upsert。
+   */
+  const applyHabitValue = async (habit: TodayHabitRow, value: number) => {
+    const nextValue = Math.max(0, Math.round(Number.isFinite(value) ? value : 0));
+    const nextDone = nextValue > 0 && isHabitDone(habit, nextValue);
+    setHabitRows((rows) =>
+      rows.map((r) => (r.id === habit.id ? { ...r, done: nextDone, value: nextValue } : r))
+    );
     try {
-      const r = done
-        ? await apiRequest("/api/habits/logs?habitId=" + id + "&date=" + today, { method: "DELETE", token })
-        : await apiRequest("/api/habits/logs", {
-            method: "POST",
-            token,
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ habitId: id, date: today, value: 1 }),
-          });
+      const r =
+        nextValue === 0
+          ? await apiRequest("/api/habits/logs?habitId=" + habit.id + "&date=" + today, {
+              method: "DELETE",
+              token,
+            })
+          : await apiRequest("/api/habits/logs", {
+              method: "POST",
+              token,
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ habitId: habit.id, date: today, value: nextValue }),
+            });
       if (!r || !r.ok) throw new Error("打卡失败");
       await loadHabits();
     } catch {
-      setHabitRows((rows) => rows.map((r) => (r.id === id ? { ...r, done } : r)));
+      setHabitRows((rows) =>
+        rows.map((r) => (r.id === habit.id ? { ...r, done: habit.done, value: habit.value } : r))
+      );
     }
   };
+
+  /** 首页点按习惯：布尔切换；量化 +1，完成后再点清零 */
+  const toggleHabit = (habit: TodayHabitRow) => {
+    const next = nextHabitToggle(habit);
+    return applyHabitValue(habit, next.value);
+  };
+
+  /**
+   * 把联动习惯设成与任务一致的状态。
+   *
+   * 注意不能用 toggle：如果习惯已经在习惯页打过卡、任务还没勾，勾任务会把习惯反手取消。
+   * 完成时量化习惯直接写到 target，取消时删除当天记录。
+   */
+  const setHabitDone = (habit: TodayHabitRow, done: boolean) => {
+    if (habit.done === done) return Promise.resolve();
+    return applyHabitValue(habit, done ? Math.max(habit.value, habitCompletionValue(habit)) : 0);
+  };
+
+  /**
+   * 勾选「[习惯] X」任务时同步习惯打卡（双向）。
+   *
+   * 新建习惯会同时建一条同名任务；旧逻辑只改任务状态，不写 habit_log ——
+   * 首页看起来完成了，习惯页仍未打卡、streak 断档，成长页的习惯指标也不动。
+   * 这里让习惯跟随任务的目标状态，而不是盲目再 toggle 一次。
+   */
+  const toggleTodayTask = (id: number) => {
+    const task = todayTasks.find((t) => t.id === id);
+    if (!task) return;
+    const willDone = !task.done;
+    toggleTaskDone(id);
+    const linkedName = linkedHabitNameOf(task.title);
+    if (!linkedName) return;
+    const habit = habitRows.find((row) => row.name === linkedName);
+    if (!habit) {
+      /** 习惯今天没排期 / 本地列表未刷新时，走一次按需同步，避免任务与习惯脱节 */
+      void syncLinkedHabitForTask(token, task.title, willDone);
+      return;
+    }
+    void setHabitDone(habit, willDone);
+  };
+
   const focusStats = computeFocusStats(sessions);
   /** 每日专注目标（分钟）：用户可在设置里改，今日页目标环 / 提醒文案实时跟随 */
   const dailyFocusGoalMinutes = useAppStore(
@@ -353,6 +438,8 @@ export function useTodayScreen() {
    * 去重交给 claimCelebration（kind + 日期），退出重进不会重复弹。
    */
   const pendingHabits = habitOnlyRows.filter((row) => !row.done).length;
+  /** 铃铛红点只在确实有待办时亮：有未完成任务，或有待打卡的独立习惯 */
+  const hasUpdates = todayTasks.some((task) => !task.done) || pendingHabits > 0;
   const maybeCelebratePlan = (tasksDone: number, habitsPending: number) => {
     const total = todayTasks.length;
     if (total <= 0) return;
@@ -522,8 +609,10 @@ export function useTodayScreen() {
     habitOnlyRows,
     habitOnlyDone,
     pendingHabits,
+    hasUpdates,
     toggleHabit,
     toggleTaskDone,
+    toggleTodayTask,
     fireBurst,
     maybeCelebratePlan,
     focusMinutesToday,

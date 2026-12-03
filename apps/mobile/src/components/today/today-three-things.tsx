@@ -43,14 +43,23 @@ export function TodayThreeThings({
   const things = tasks.slice(0, MAX_THINGS);
   const allTotal = Math.max(total ?? tasks.length, things.length);
   const remaining = Math.max(0, allTotal - todayDone);
+  /** 进度条：已完成 / 全部；全部完成时变 success（只换颜色，不加动效） */
+  const progress = allTotal > 0 ? Math.min(1, todayDone / allTotal) : 0;
+  /** 预计总时长（只统计填了时长的任务，不把「没填」当 0 分钟以外的含义） */
+  const plannedMinutes = tasks.reduce(
+    (sum, task) => sum + (Number.isFinite(task.focusMinutes) ? Math.max(0, task.focusMinutes) : 0),
+    0
+  );
+  /** 第一条未完成任务：给它一个「先做这件」标记，避免用户在三行里二次决策 */
+  const nextTaskId = things.find((task) => !task.done)?.id ?? null;
 
   return (
     <View style={styles.section}>
       <TodaySectionHead
         title="今天只做三件事"
-        meta={allTotal > 0 ? `${todayDone} / ${allTotal} 已完成` : undefined}
+        meta={allTotal > 0 ? `${todayDone} / ${allTotal}` : undefined}
         action={{
-          label: allTotal > 0 ? `全部 ${allTotal} 项 →` : "调整 →",
+          label: allTotal > 0 ? "全部 →" : "调整 →",
           accessibilityLabel: "打开任务页，查看全部任务",
           onPress: onManage,
         }}
@@ -75,6 +84,15 @@ export function TodayThreeThings({
         </Pressable>
       ) : (
         <View style={styles.card}>
+          <View style={styles.progressTrack}>
+            <View
+              style={[
+                styles.progressFill,
+                { width: `${Math.round(progress * 100)}%` },
+                progress >= 1 && styles.progressDone,
+              ]}
+            />
+          </View>
           {things.map((task, i) => {
             const meta =
               (taskTypeLabels[task.taskType] ?? task.taskType) +
@@ -109,6 +127,11 @@ export function TodayThreeThings({
                       <Text style={styles.rowMeta} numberOfLines={1}>
                         {meta}
                       </Text>
+                      {task.id === nextTaskId ? (
+                        <View style={styles.nextPill}>
+                          <Text style={styles.nextPillText}>先做这件</Text>
+                        </View>
+                      ) : null}
                     </View>
                   </View>
                 </Pressable>
@@ -131,7 +154,10 @@ export function TodayThreeThings({
                 {things.length >= MAX_THINGS ? "调整今日任务" : `还可再加 ${MAX_THINGS - things.length} 件`}
               </Text>
             </Pressable>
-            <Text style={styles.footMeta}>{remaining} 项待完成</Text>
+            <Text style={styles.footMeta} numberOfLines={1}>
+              {plannedMinutes > 0 ? `预计 ${plannedMinutes} 分钟 · ` : ""}
+              {remaining === 0 ? "今天已完成" : `${remaining} 项待完成`}
+            </Text>
           </View>
         </View>
       )}
@@ -150,6 +176,15 @@ const makeStyles = (colors: ThemeColors) =>
       overflow: "hidden",
       ...shadows.card,
     },
+    progressTrack: {
+      height: 3,
+      backgroundColor: colors.chartTrack,
+    },
+    progressFill: {
+      height: "100%",
+      backgroundColor: colors.primary,
+    },
+    progressDone: { backgroundColor: colors.success },
     row: {
       flexDirection: "row",
       alignItems: "flex-start",
@@ -173,9 +208,18 @@ const makeStyles = (colors: ThemeColors) =>
     rowBody: { flex: 1, minWidth: 0 },
     rowTitle: { ...typography.callout, fontWeight: "600", color: colors.text },
     rowTitleDone: { color: colors.textMuted, textDecorationLine: "line-through" },
-    metaRow: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 4 },
+    metaRow: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 4, minHeight: 17 },
     metaDot: { width: 4, height: 4, borderRadius: 2, backgroundColor: colors.textFaint },
-    rowMeta: { ...typography.meta, color: colors.textMuted },
+    rowMeta: { ...typography.meta, color: colors.textMuted, flexShrink: 1 },
+    nextPill: {
+      marginLeft: 3,
+      paddingHorizontal: 7,
+      paddingVertical: 2,
+      borderRadius: radius.pill,
+      backgroundColor: colors.accentSoft,
+      flexShrink: 0,
+    },
+    nextPillText: { ...typography.eyebrow, fontWeight: "800", color: colors.accentStrong },
     foot: {
       flexDirection: "row",
       alignItems: "center",
@@ -188,7 +232,7 @@ const makeStyles = (colors: ThemeColors) =>
     },
     footLeft: { flexDirection: "row", alignItems: "center", gap: 5 },
     footLink: { ...typography.meta, fontWeight: "600", color: colors.primary },
-    footMeta: { ...typography.meta, color: colors.textMuted },
+    footMeta: { flexShrink: 1, textAlign: "right", ...typography.meta, color: colors.textMuted },
     emptyCard: {
       flexDirection: "row",
       alignItems: "center",

@@ -59,9 +59,11 @@ export default function TodayScreen() {
     todayTasks,
     todayDone,
     pendingHabits,
-    toggleTaskDone,
+    hasUpdates,
+    toggleTodayTask,
     // 继续上次 / 习惯
     learningSnapshot,
+    habitRows,
     habitOnlyRows,
     toggleHabit,
     // 庆祝反馈
@@ -112,6 +114,7 @@ export default function TodayScreen() {
   const unfinishedTask = todayTasks.find((t) => !t.done) ?? null;
   /** 任务页是「三件事」的唯一收口：调整 / 空态 / 已加满 小字都跳这里 */
   const openTasks = () => router.push("/tasks" as never);
+  const openHabits = () => router.push("/habits" as never);
 
   return (
     <ScreenBlurTarget style={styles.root}>
@@ -133,6 +136,7 @@ export default function TodayScreen() {
           greetFirst={greetFirst}
           greetHeadline={greetHeadline}
           onOpenNotifications={() => setNotifOpen(true)}
+          hasUpdates={hasUpdates}
         />
 
         {/* P1：离线 / 待同步统一轻条（只回答「我刚做的操作有没有保存」） */}
@@ -174,7 +178,7 @@ export default function TodayScreen() {
           todayDone={todayDone}
           total={todayTasks.length}
           pendingHabits={pendingHabits}
-          onToggleTask={toggleTaskDone}
+          onToggleTask={toggleTodayTask}
           fireBurst={fireBurst}
           maybeCelebratePlan={maybeCelebratePlan}
           onManage={openTasks}
@@ -195,12 +199,16 @@ export default function TodayScreen() {
           onOpenTask={setDetailTask}
         />
 
-        {/* 今日习惯：紧凑一行标签，替代旧的三列瓦片 */}
+        {/* 今日习惯：与三件事同层级的进度卡（图标 / 连续天数 / 量化进度） */}
         <TodayHabitLine
           habits={habitOnlyRows}
+          totalScheduled={habitRows.length}
+          scheduledDone={habitRows.filter((h) => h.done).length}
           onToggleHabit={toggleHabit}
           fireBurst={fireBurst}
           onPlanProgress={() => maybeCelebratePlan(todayDone, Math.max(0, pendingHabits - 1))}
+          onManageHabits={openHabits}
+          onManageTasks={openTasks}
         />
 
         {/* 夜间回顾占位（21:00 解锁） */}
@@ -273,7 +281,7 @@ export default function TodayScreen() {
       <TodayTaskDetailSheet
         detailTask={detailTask}
         onClose={() => setDetailTask(null)}
-        onToggleTask={toggleTaskDone}
+        onToggleTask={toggleTodayTask}
         fireBurst={fireBurst}
         maybeCelebratePlan={maybeCelebratePlan}
         todayDone={todayDone}

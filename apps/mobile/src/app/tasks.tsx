@@ -29,6 +29,7 @@ import { ContentPicker, EMPTY_CONTENT, contentLabelOf, type ContentChoice } from
 import { computeFocusStats, FOCUS_MOTIVATIONS } from "@/lib/focus-stats";
 import { FocusShareSheet } from "@/components/focus-share-card";
 import { focusShareDataFromStats } from "@/lib/focus-share";
+import { syncLinkedHabitForTask } from "@/lib/habit-task-sync";
 
 const TYPES: TaskType[] = ["study", "agent", "output", "review", "exam"];
 
@@ -62,13 +63,15 @@ export default function TasksScreen() {
   /** v19-M3：勾选成功的行内 ripple（按任务 id 计数，换 key 重放 SuccessBurst） */
   const [bursts, setBursts] = useState<Record<number, number>>({});
   /** 勾选反馈语义化：完成给 success、取消给 soft（Apple 手感的核心是"轻且语义化"） */
-  const onToggleTask = (id: number, done: boolean) => {
+  const onToggleTask = (id: number, done: boolean, title: string) => {
     if (done) haptics.soft();
     else {
       haptics.success();
       setBursts((b) => ({ ...b, [id]: (b[id] ?? 0) + 1 }));
     }
     toggleTaskDone(id);
+    /** 「[习惯] X」任务在任务页勾选时，也要写习惯记录（今日页同一口径） */
+    void syncLinkedHabitForTask(token, title, !done);
   };
 
   const [title, setTitle] = useState("");
@@ -180,7 +183,7 @@ export default function TasksScreen() {
               entering={reduced ? undefined : FadeInDown.duration(DURATION.base).delay(staggerDelay(i))}
               layout={reduced ? undefined : LinearTransition}
             >
-              <PressableScale onPress={() => onToggleTask(t.id, t.done)} hitSlop={8} scaleTo={0.88}>
+              <PressableScale onPress={() => onToggleTask(t.id, t.done, t.title)} hitSlop={8} scaleTo={0.88}>
                 {/* v19-M3：文本 ✓ 换成描边画勾 + 行内 ripple（与 today/health 同一语言） */}
                 <View style={[styles.taskBox, t.done && styles.taskBoxDone]}>
                   <AnimatedCheckMark checked={t.done} size={14} color="#ffffff" />

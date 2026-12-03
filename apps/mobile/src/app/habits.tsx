@@ -3,7 +3,7 @@ import Animated, { FadeInDown, LinearTransition } from "react-native-reanimated"
 import { typography } from "@/theme/tokens";
 import {
   RefreshControl,
-  ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+  ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { ThemedIcon } from "@/components/themed-icon";
 import {
   DEFAULT_HABIT_EMOJI,
@@ -34,11 +34,12 @@ import type { ThemeColors } from "@/theme/tokens";
 import { useAppStore } from "@/store/app-store";
 import { getApiUrl } from "@/config";
 import type { Habit, HabitLog } from "@learn-workbench/shared/schemas";
-import { HABIT_TEMPLATES, HABIT_WEEKDAY_LABELS } from "@learn-workbench/shared/labels";
-import { isScheduled, toDateKey, fromDateKey } from "@learn-workbench/shared/dates";
+import { HABIT_TEMPLATES } from "@learn-workbench/shared/labels";
+import { isScheduled, toDateKey } from "@learn-workbench/shared/dates";
 import { todayISOInZone } from "@learn-workbench/shared/domains";
 import { computeHabitStats, habitTimeLabel, isHabitDone, normalizeHabitTime } from "@learn-workbench/shared/pure";
 import { friendlyError } from "@/lib/friendly-error";
+import { habitTaskTitle, nextHabitToggle } from "@/lib/today-plan";
 
 /**
  * 内置习惯图标：**存储值仍是 emoji，渲染走 habitIconName 映射成开源图标**
@@ -126,21 +127,29 @@ const last7 = useMemo(() => {
   const [bursts, setBursts] = useState<Record<number, number>>({});
 
   const toggle = async (h: HabitRow) => {
-    const done = logMap.get(`${h.id}|${todayKey}`) !== undefined;
-    // v17-D：语义化触觉 —— 打卡完成给 success、取消给 soft
-    if (done) haptics.soft();
-    else {
+    const current = logMap.get(`${h.id}|${todayKey}`) ?? 0;
+    const done = isHabitDone(h, current);
+    /** 量化习惯（8 杯水 / 30 页书）点一次 +1；旧实现永远写 1，永远到不了目标 */
+    const next = nextHabitToggle({
+      isBoolean: h.isBoolean,
+      targetValue: h.targetValue,
+      value: current,
+      done,
+    });
+    // v17-D：语义化触觉 —— 完成给 success、取消给 soft、量化 +1 给 light
+    if (next.action === "clear") haptics.soft();
+    else if (next.done) {
       haptics.success();
       setBursts((b) => ({ ...b, [h.id]: (b[h.id] ?? 0) + 1 }));
-    }
+    } else haptics.light();
     setBusy(h.id);
     try {
-      const r = done
+      const r = next.action === "clear"
         ? await fetch(`${getApiUrl()}/api/habits/logs?habitId=${h.id}&date=${todayKey}`, { method: "DELETE", headers: headers() })
         : await fetch(getApiUrl() + "/api/habits/logs", {
             method: "POST",
             headers: { "Content-Type": "application/json", ...headers() },
-            body: JSON.stringify({ habitId: h.id, date: todayKey, value: 1 }),
+            body: JSON.stringify({ habitId: h.id, date: todayKey, value: next.value }),
           });
       if (r.ok) await load();
     } catch {
@@ -189,7 +198,7 @@ const last7 = useMemo(() => {
         await fetch(getApiUrl() + "/api/tasks", {
           method: "POST",
           headers: { "Content-Type": "application/json", ...headers() },
-          body: JSON.stringify({ title: "[习惯] " + name.trim(), taskDate: today, taskType: "review" }),
+          body: JSON.stringify({ title: habitTaskTitle(name), taskDate: today, taskType: "review" }),
         }).catch(() => null);
       }
       closeSheet();
@@ -573,6 +582,16 @@ const makeStyles = (colors: ThemeColors) =>
     streak: { ...typography.caption, fontWeight: "800", color: colors.accentStrong },
     timeBadge: { ...typography.micro, fontWeight: "700", color: colors.primary, backgroundColor: colors.primarySoft, borderRadius: 999, paddingHorizontal: 7, paddingVertical: 2 },
     muted: { ...typography.micro, color: colors.textMuted },
+    progressBadge: {
+      ...typography.micro,
+      fontWeight: "800",
+      color: colors.primary,
+      backgroundColor: colors.primarySoft,
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+      borderRadius: 999,
+      overflow: "hidden",
+    },
     statRow: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 2 },
     statItem: { ...typography.micro, color: colors.textMuted },
     statValue: { ...typography.caption, fontWeight: "800", color: colors.text },

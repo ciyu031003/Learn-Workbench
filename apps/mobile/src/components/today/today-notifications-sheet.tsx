@@ -34,6 +34,8 @@ export function TodayNotificationsSheet({
 }) {
   const { colors, dark } = useTheme();
   const styles = useMemo(() => makeStyles(colors, dark), [colors, dark]);
+  const tasksLeft = Math.max(0, todayTasks.length - todayDone);
+  const focusLeft = Math.max(0, dailyFocusGoalMinutes - focusMinutesToday);
   return (
     <>
   <BottomSheet
@@ -52,10 +54,14 @@ export function TodayNotificationsSheet({
         accessibilityRole="button"
         accessibilityLabel="今日任务提醒，打开任务页"
       >
-        <View style={[styles.v3NotifDot, { backgroundColor: colors.primary }]} />
+        <View style={[styles.v3NotifDot, { backgroundColor: tasksLeft > 0 ? colors.primary : colors.success }]} />
         <View style={styles.v3NotifBody}>
-          <Text style={styles.v3NotifTitle}>{"今日还有 " + (todayTasks.length - todayDone) + " 条任务未完成"}</Text>
-          <Text style={styles.v3NotifSub}>按计划完成今天最重要的一件</Text>
+          <Text style={styles.v3NotifTitle}>
+            {tasksLeft > 0 ? "今日还有 " + tasksLeft + " 条任务未完成" : "今日任务已全部完成"}
+          </Text>
+          <Text style={styles.v3NotifSub}>
+            {tasksLeft > 0 ? "按计划完成今天最重要的一件" : "去任务页看看明天的安排"}
+          </Text>
         </View>
         <ThemedIcon name="chevron-forward" size={14} color={colors.textFaint} />
       </Pressable>
@@ -69,12 +75,18 @@ export function TodayNotificationsSheet({
         <View style={[styles.v3NotifDot, { backgroundColor: colors.accent }]} />
         <View style={styles.v3NotifBody}>
           <Text style={styles.v3NotifTitle}>
-            {focusMinutesToday > 0 ? "今日专注 " + focusMinutesToday + " 分 / 目标 " + focusGoalLabel : "今天还没有专注记录"}
+            {focusMinutesToday <= 0
+              ? "今天还没有专注记录"
+              : focusLeft > 0
+                ? "今日专注 " + focusMinutesToday + " 分 / 目标 " + focusGoalLabel
+                : "今日专注目标已达成"}
           </Text>
           <Text style={styles.v3NotifSub}>
-            {focusMinutesToday > 0
-              ? "还差 " + Math.max(0, dailyFocusGoalMinutes - focusMinutesToday) + " 分钟到日目标"
-              : "从 25 分钟开始，今天就会有第一段进展"}
+            {focusMinutesToday <= 0
+              ? "从 25 分钟开始，今天就会有第一段进展"
+              : focusLeft > 0
+                ? "还差 " + focusLeft + " 分钟到日目标"
+                : "保持这个节奏，别把好状态用完"}
           </Text>
         </View>
         <ThemedIcon name="chevron-forward" size={14} color={colors.textFaint} />

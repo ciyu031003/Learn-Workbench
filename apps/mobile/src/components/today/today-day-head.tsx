@@ -23,6 +23,7 @@ export function TodayDayHead({
   greetFirst,
   greetHeadline,
   onOpenNotifications,
+  hasUpdates = false,
 }: {
   dateNum: string;
   monthLabel: string;
@@ -32,6 +33,8 @@ export function TodayDayHead({
   greetFirst: string;
   greetHeadline: string;
   onOpenNotifications: () => void;
+  /** 有未完成任务 / 待打卡习惯时才亮红点，避免通知入口永远“有红点” */
+  hasUpdates?: boolean;
 }) {
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
@@ -64,10 +67,10 @@ export function TodayDayHead({
             }}
             style={({ pressed }) => [styles.bellBtn, pressed && styles.bellBtnPressed]}
             accessibilityRole="button"
-            accessibilityLabel="通知"
+            accessibilityLabel={hasUpdates ? "通知，有待处理事项" : "通知"}
           >
-            <Icon name="bell" size={ICON_SIZE.sm} weight="regular" color={colors.textMuted} />
-            <View pointerEvents="none" style={styles.bellDot} />
+            <Icon name="bell" size={ICON_SIZE.sm} weight={hasUpdates ? "bold" : "regular"} color={colors.textMuted} />
+            {hasUpdates ? <View pointerEvents="none" style={styles.bellDot} /> : null}
           </Pressable>
         </View>
         <Text style={styles.headline} accessibilityRole="header" numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.82}>
