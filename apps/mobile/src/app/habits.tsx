@@ -35,7 +35,7 @@ import { useAppStore } from "@/store/app-store";
 import { getApiUrl } from "@/config";
 import type { Habit, HabitLog } from "@learn-workbench/shared/schemas";
 import { HABIT_TEMPLATES } from "@learn-workbench/shared/labels";
-import { isScheduled, toDateKey } from "@learn-workbench/shared/dates";
+import { fromDateKey, isScheduled, toDateKey } from "@learn-workbench/shared/dates";
 import { todayISOInZone } from "@learn-workbench/shared/domains";
 import { computeHabitStats, habitTimeLabel, isHabitDone, normalizeHabitTime } from "@learn-workbench/shared/pure";
 import { friendlyError } from "@/lib/friendly-error";
@@ -56,6 +56,9 @@ export default function HabitsScreen() {
   const headerScroll = useLargeTitleHeader();
   const tabBarSpace = useTabBarSpace();
   const token = useAppStore((s) => s.token);
+  const tasks = useAppStore((s) => s.tasks);
+  const addTask = useAppStore((s) => s.addTask);
+  const renameTask = useAppStore((s) => s.renameTask);
   const [habits, setHabits] = useState<HabitRow[]>([]);
   const [logs, setLogs] = useState<HabitLog[]>([]);
   const [loading, setLoading] = useState(true);
@@ -74,8 +77,13 @@ export default function HabitsScreen() {
   const [remindStart, setRemindStart] = useState("");
   const [remindEnd, setRemindEnd] = useState("");
 
-  const today = useMemo(() => new Date(), []);
-  const todayKey = toDateKey(today);
+  /** 业务日期（东八区）跟随分钟刷新：跨 0 点后 7 天条 / 排期判定不会停在昨天 */
+  const [todayKey, setTodayKey] = useState(() => todayISOInZone());
+  useEffect(() => {
+    const timer = setInterval(() => setTodayKey(todayISOInZone()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  const today = useMemo(() => fromDateKey(todayKey), [todayKey]);
 
   const headers = (): Record<string, string> => (token ? { Authorization: `Bearer ${token}` } : {});
 
@@ -192,14 +200,19 @@ const last7 = useMemo(() => {
         throw new Error(d.error ?? "保存失败");
       }
       // 新建习惯时**同时**在「每日任务」里建一条同名任务（v12 P1-2「两者都要」）。
-      // 首页任务列表会按标题去重，不会出现两条。
+      // 走本地 store 而不是直接 POST：任务立即可见、离线可建，并带 clientId 走同一条同步链路。
+      const nextTitle = habitTaskTitle(name);
       if (editingId === null) {
-        const today = todayISOInZone();
-        await fetch(getApiUrl() + "/api/tasks", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...headers() },
-          body: JSON.stringify({ title: habitTaskTitle(name), taskDate: today, taskType: "review" }),
-        }).catch(() => null);
+        const exists = tasks.some((t) => t.taskDate === todayKey && t.title === nextTitle);
+        if (!exists) addTask(nextTitle, "review", todayKey);
+      } else {
+        const previous = habits.find((h) => h.id === editingId);
+        if (previous && previous.name.trim() !== name.trim()) {
+          const linked = tasks.find(
+            (t) => t.taskDate === todayKey && t.title === habitTaskTitle(previous.name)
+          );
+          if (linked) renameTask(linked.id, nextTitle);
+        }
       }
       closeSheet();
       await load();
@@ -258,6 +271,7 @@ const last7 = useMemo(() => {
 
   const scheduledToday = habits.filter((h) => isScheduled(h.schedule, today)).length;
   const doneToday = habits.filter((h) => {
+    if (!isScheduled(h.schedule, today)) return false;
     const v = logMap.get(`${h.id}|${todayKey}`);
     return v !== undefined && isHabitDone(h, v);
   }).length;
@@ -373,6 +387,11 @@ const last7 = useMemo(() => {
                       </View>
                     ) : null}
                     {habitTimeLabel(h) ? <Text style={styles.timeBadge}>{habitTimeLabel(h)}</Text> : null}
+                    {!h.isBoolean ? (
+                      <Text style={styles.progressBadge}>
+                        {String(v ?? 0) + "/" + String(h.targetValue ?? 1) + (h.unit ?? "")}
+                      </Text>
+                    ) : null}
                     {!scheduled ? <Text style={styles.muted}>今日不排期</Text> : null}
                     {done ? <Text style={[styles.doneTag, { color: accent }]}>已完成</Text> : null}
                   </View>

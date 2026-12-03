@@ -173,7 +173,10 @@ interface AppState {
   edgeSwipeEnabled: boolean | null;
 
   toggleTopic: (topicId: number) => void;
-  addTask: (title: string, taskType: TaskType) => void;
+  /** taskDate 缺省 = 设备本地今天；习惯联动任务传业务日期（东八区） */
+  addTask: (title: string, taskType: TaskType, taskDate?: string) => void;
+  /** 重命名任务并排队同步（习惯改名时同步「[习惯] 名称」任务） */
+  renameTask: (id: number, title: string) => void;
   toggleTaskDone: (id: number) => void;
   addLog: (kind: LogKind, title: string, content: string) => void;
   checkinToday: () => void;
@@ -305,14 +308,14 @@ export const useAppStore = create<AppState>()(
           return { progress: { ...s.progress, [topicId]: next }, pendingChanges: [change, ...s.pendingChanges] };
         }),
 
-      addTask: (title, taskType) =>
+      addTask: (title, taskType, taskDate) =>
         set((s) => {
           const now = new Date().toISOString();
           const clientId = uid();
           const task: LocalTask = {
             id: nextId(),
             clientId,
-            taskDate: todayISO(),
+            taskDate: taskDate?.slice(0, 10) || todayISO(),
             title,
             phaseId: null,
             topicId: null,
@@ -333,6 +336,32 @@ export const useAppStore = create<AppState>()(
             updatedAt: now,
           };
           return { tasks: [...s.tasks, task], pendingChanges: [change, ...s.pendingChanges] };
+        }),
+
+      renameTask: (id, title) =>
+        set((s) => {
+          const nextTitle = title.trim();
+          if (!nextTitle) return s;
+          const now = new Date().toISOString();
+          let changed: PendingChange | null = null;
+          const tasks = s.tasks.map((t) => {
+            if (t.id !== id || t.title === nextTitle) return t;
+            const next = { ...t, title: nextTitle };
+            changed = {
+              changeId: uid(),
+              ownerUserId: s.ownerUserId,
+              entityType: "tasks",
+              entityId: next.clientId || "srv-" + next.id,
+              operation: "UPDATE",
+              version: 1,
+              payload: { ...next, updatedAt: now },
+              updatedAt: now,
+            };
+            return next;
+          });
+          return changed
+            ? { tasks, pendingChanges: [changed, ...s.pendingChanges] }
+            : { tasks };
         }),
 
       toggleTaskDone: (id) =>

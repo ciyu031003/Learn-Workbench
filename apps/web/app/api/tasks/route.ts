@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { dbErrorResponse } from "@/lib/api-error";
 import { pgPool } from "@/lib/db";
@@ -45,21 +46,27 @@ export async function POST(req: Request) {
   const career = String(body?.career || "ict");
   const phaseIdRaw = body?.phaseId;
   const phaseId = phaseIdRaw === null || phaseIdRaw === undefined || phaseIdRaw === "" ? null : Number(phaseIdRaw);
+  /**
+   * 跨端稳定 ID：任务写接口如果不落 client_id，增量同步会把同一行当成
+   * 「srv-<id>」新实体再插一条。客户端可显式传 clientId，缺省由服务端生成。
+   */
+  const clientIdRaw = typeof body?.clientId === "string" ? body.clientId.trim() : "";
+  const clientId = clientIdRaw && clientIdRaw.length <= 120 ? clientIdRaw : randomUUID();
   if (!title) return NextResponse.json({ error: "标题不能为空" }, { status: 400 });
   const uid = await currentUserId();
   if (uid) {
     const { rows } = await pgPool.query(
-      `INSERT INTO daily_tasks (user_id, task_date, title, task_type, phase_id, career_key)
-       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, task_date, title, phase_id, topic_id, task_type, done, focus_minutes, sort_order, career_key`,
-      [uid, taskDate, title, taskType, phaseId, career]
+      `INSERT INTO daily_tasks (user_id, client_id, task_date, title, task_type, phase_id, career_key)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, client_id AS "clientId", task_date AS "taskDate", title, phase_id AS "phaseId", topic_id AS "topicId", task_type AS "taskType", done, focus_minutes AS "focusMinutes", sort_order AS "sortOrder", career_key AS "careerKey"`,
+      [uid, clientId, taskDate, title, taskType, phaseId, career]
     );
     return NextResponse.json({ task: rows[0] }, { status: 201 });
   }
   const anonId = await getAnonId();
   const { rows } = await pgPool.query(
-    `INSERT INTO daily_tasks (user_id, anon_id, task_date, title, task_type, phase_id, career_key)
-     VALUES (NULL, $1, $2, $3, $4, $5, $6) RETURNING id, task_date, title, phase_id, topic_id, task_type, done, focus_minutes, sort_order, career_key`,
-    [anonId, taskDate, title, taskType, phaseId, career]
+    `INSERT INTO daily_tasks (user_id, anon_id, client_id, task_date, title, task_type, phase_id, career_key)
+     VALUES (NULL, $1, $2, $3, $4, $5, $6, $7) RETURNING id, client_id AS "clientId", task_date AS "taskDate", title, phase_id AS "phaseId", topic_id AS "topicId", task_type AS "taskType", done, focus_minutes AS "focusMinutes", sort_order AS "sortOrder", career_key AS "careerKey"`,
+    [anonId, clientId, taskDate, title, taskType, phaseId, career]
   );
   return NextResponse.json({ task: rows[0] }, { status: 201 });
   } catch (e) {

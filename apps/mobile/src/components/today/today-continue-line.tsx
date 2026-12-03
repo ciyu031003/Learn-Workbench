@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
+import { Icon } from "@/components/ui/icon";
 import { haptics } from "@/lib/haptics";
 import { useTheme } from "@/theme";
 import { radius, shadows, spacing, typography, type ThemeColors } from "@/theme/tokens";
@@ -30,6 +31,7 @@ export function TodayContinueLine({
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const learningLeft = Math.max(0, stageTotal - stageDone);
   const hasLearningLeft = stageTotal > 0 && learningLeft > 0;
+  const stageProgress = stageTotal > 0 ? Math.min(1, stageDone / stageTotal) : 0;
 
   const title = unfinishedTask
     ? unfinishedTask.title
@@ -71,7 +73,12 @@ export function TodayContinueLine({
         accessibilityLabel={"继续上次：" + title}
       >
         <View style={styles.badge}>
-          <Text style={styles.badgeText}>P1</Text>
+          <Icon
+            name={unfinishedTask ? "play" : "reading"}
+            size={18}
+            weight="duotone"
+            color={colors.primary}
+          />
         </View>
         <View style={styles.body}>
           <Text style={styles.title} numberOfLines={2}>
@@ -80,9 +87,15 @@ export function TodayContinueLine({
           <Text style={styles.meta} numberOfLines={1}>
             {meta}
           </Text>
+          {!unfinishedTask && stageTotal > 0 ? (
+            <View style={styles.progressTrack}>
+              <View style={[styles.progressFill, { width: `${Math.round(stageProgress * 100)}%` }]} />
+            </View>
+          ) : null}
         </View>
         <View style={styles.cta}>
-          <Text style={styles.ctaText}>继续 →</Text>
+          <Text style={styles.ctaText}>继续</Text>
+          <Icon name="chevron" size={12} weight="bold" color={colors.primary} />
         </View>
       </Pressable>
     </View>
@@ -106,17 +119,33 @@ const makeStyles = (colors: ThemeColors) =>
     },
     cardPressed: { opacity: 0.85 },
     badge: {
-      width: 34,
-      height: 34,
+      width: 38,
+      height: 38,
       borderRadius: radius.control,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: colors.primarySoft,
     },
-    badgeText: { ...typography.eyebrow, letterSpacing: 0.5, color: colors.primaryStrong },
-    body: { flex: 1, minWidth: 0 },
+    body: { flex: 1, minWidth: 0, gap: 2 },
     title: { ...typography.callout, fontWeight: "600", color: colors.text },
-    meta: { ...typography.meta, color: colors.textMuted, marginTop: 3 },
-    cta: { flexDirection: "row", alignItems: "center", gap: 2 },
-    ctaText: { ...typography.meta, fontWeight: "600", color: colors.primary },
+    meta: { ...typography.meta, color: colors.textMuted },
+    progressTrack: {
+      height: 3,
+      borderRadius: radius.pill,
+      backgroundColor: colors.chartTrack,
+      overflow: "hidden",
+      marginTop: 4,
+    },
+    progressFill: { height: "100%", borderRadius: radius.pill, backgroundColor: colors.primary },
+    cta: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 3,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 5,
+      borderRadius: radius.pill,
+      backgroundColor: colors.primarySoft,
+      flexShrink: 0,
+    },
+    ctaText: { ...typography.meta, fontWeight: "700", color: colors.primary },
   });

@@ -69,6 +69,28 @@ describe("local mutations queue pending changes", () => {
     });
   });
 
+  it("addTask 支持业务日期，renameTask 改名并排队同步", () => {
+    useAppStore.getState().addTask("[习惯] 阅读", "review", "2026-12-03");
+    const task = useAppStore.getState().tasks.find((t) => t.title === "[习惯] 阅读");
+    expect(task?.taskDate).toBe("2026-12-03");
+
+    if (!task) throw new Error("task not created");
+    useAppStore.getState().renameTask(task.id, "  [习惯] 深读  ");
+    const after = useAppStore.getState();
+    expect(after.tasks.find((t) => t.id === task.id)?.title).toBe("[习惯] 深读");
+    expect(after.pendingChanges[0]).toMatchObject({
+      entityType: "tasks",
+      entityId: task.clientId,
+      operation: "UPDATE",
+      payload: expect.objectContaining({ title: "[习惯] 深读" }),
+    });
+
+    // 同名不改：不应再排一条无意义 UPDATE
+    const count = after.pendingChanges.length;
+    useAppStore.getState().renameTask(task.id, "[习惯] 深读");
+    expect(useAppStore.getState().pendingChanges).toHaveLength(count);
+  });
+
   it("checkinToday is idempotent", () => {
     useAppStore.getState().checkinToday();
     const after1 = useAppStore.getState();

@@ -53,12 +53,35 @@ describe("POST /api/tasks", () => {
       new Request("http://localhost/api/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ taskDate: "2026-08-14", title: "学", taskType: "study", phaseId: "" }),
+        body: JSON.stringify({ taskDate: "2026-08-14", title: "学", taskType: "study", phaseId: "", clientId: "c-1" }),
       })
     );
     expect(res.status).toBe(201);
     expect(await res.json()).toEqual({ task: { id: 9, title: "学" } });
-    expect(queryMock).toHaveBeenCalledWith(expect.stringContaining("INSERT INTO daily_tasks"), ["u-1", "2026-08-14", "学", "study", null, "ict"]);
+    expect(queryMock).toHaveBeenCalledWith(expect.stringContaining("INSERT INTO daily_tasks"), [
+      "u-1",
+      "c-1",
+      "2026-08-14",
+      "学",
+      "study",
+      null,
+      "ict",
+    ]);
+  });
+
+  it("generates a stable clientId when the caller omits one", async () => {
+    queryMock.mockResolvedValue({ rows: [{ id: 10, title: "学" }] } as never);
+    const res = await POST(
+      new Request("http://localhost/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "学" }),
+      })
+    );
+    expect(res.status).toBe(201);
+    const params = queryMock.mock.calls[0][1] as unknown[];
+    expect(typeof params[1]).toBe("string");
+    expect(String(params[1]).length).toBeGreaterThan(8);
   });
 });
 
