@@ -310,6 +310,26 @@ describe("applyChanges", () => {
     expect(args[5]).toBe(8);
     // 去重并排序
     expect(args[7]).toEqual([1, 3]);
+    // 提醒时间段：缺失 → null（不伪造成别的时间）
+    expect(args[10]).toBeNull();
+    expect(args[11]).toBeNull();
+  });
+
+  it("habits 同步会带上并归一化提醒时间段", async () => {
+    const { client, query } = makeClient(() => ({ rows: [] }));
+    const { applied } = await applyChanges(client, "u-1", [
+      change({
+        entityType: "habits",
+        entityId: "c-h3",
+        payload: { name: "拉伸", isBoolean: true, remindStart: "07:05", remindEnd: "25:00" },
+      }),
+    ]);
+    expect(applied).toBe(1);
+    const insert = query.mock.calls.find(([sql]) => sql.includes("INSERT INTO habits"));
+    const args = insert![1] as unknown[];
+    // 合法 HH:MM 原样落库；"25:00" 非法 → null
+    expect(args[10]).toBe("07:05");
+    expect(args[11]).toBeNull();
   });
 
   it("rejects habits without a name", async () => {

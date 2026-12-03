@@ -40,6 +40,8 @@ import { todayISOInZone } from "@learn-workbench/shared/domains";
 import { computeHabitStats, habitTimeLabel, isHabitDone, normalizeHabitTime } from "@learn-workbench/shared/pure";
 import { friendlyError } from "@/lib/friendly-error";
 import { groupHabitsByPeriod } from "@/lib/habit-groups";
+import { mergeLocalOnlyHabits } from "@/lib/habit-local-merge";
+import { waitForStoreHydration } from "@/lib/store-hydration";
 import { habitTaskTitle, nextHabitToggle } from "@/lib/today-plan";
 
 /**
@@ -49,6 +51,7 @@ import { habitTaskTitle, nextHabitToggle } from "@/lib/today-plan";
 const HABIT_ICONS = HABIT_ICON_CHOICES;
 
 type HabitRow = Habit;
+
 
 /** V3 习惯打卡（移动端）：今日 One-Tap + streak + 近 7 天条 */
 export default function HabitsScreen() {
@@ -62,6 +65,10 @@ export default function HabitsScreen() {
   const renameTask = useAppStore((s) => s.renameTask);
   const setHabitLog = useAppStore((s) => s.setHabitLog);
   const removeTask = useAppStore((s) => s.removeTask);
+  const addLocalHabit = useAppStore((s) => s.addLocalHabit);
+
+  const updateLocalHabit = useAppStore((s) => s.updateLocalHabit);
+  const removeLocalHabit = useAppStore((s) => s.removeLocalHabit);
   const [habits, setHabits] = useState<HabitRow[]>([]);
   const [logs, setLogs] = useState<HabitLog[]>([]);
   const [loading, setLoading] = useState(true);
@@ -120,13 +127,21 @@ export default function HabitsScreen() {
       const r = await fetch(getApiUrl() + "/api/habits", { headers: headers() });
       const d = await r.json();
       if (r.ok) {
-        setHabits(Array.isArray(d.habits) ? d.habits : []);
-        setLogs(Array.isArray(d.logs) ? d.logs : []);
+        const apiHabits: HabitRow[] = Array.isArray(d.habits) ? d.habits : [];
+        const apiLogs: HabitLog[] = Array.isArray(d.logs) ? d.logs : [];
+        /** 云端为准，但保留「本地新建、还没同步上云」的那部分（见 lib/habit-local-merge） */
+        await waitForStoreHydration();
+        const state = useAppStore.getState();
+        const merged = mergeLocalOnlyHabits(apiHabits, apiLogs, state.habits, state.habitLogs);
+        setHabits(merged.habits);
+        setLogs(merged.logs);
         apiHydratedRef.current = true;
       } else {
+        await waitForStoreHydration();
         hydrateFromLocal();
       }
     } catch {
+      await waitForStoreHydration();
       hydrateFromLocal();
     } finally {
       setLoading(false);
@@ -223,6 +238,47 @@ const last7 = useMemo(() => {
       Alert.alert("时间段格式不对", "请按 07:00 / 08:00 的 24 小时制填写，或两端都留空");
       return;
     }
+    /**
+     * 未登录：本地优先，不走匿名 API。
+     * 匿名 scope 靠 Set-Cookie 识别，React Native 的 fetch 不留 cookie，
+     * 写完再 GET 拿不回同一条——旧实现因此出现「保存成功但列表还是空」。
+     * 现在和任务一致：先落 store（带 clientId）+ 发件箱，登录后由 sync-engine 补写。
+     */
+    if (!token) {
+      const payload = {
+        name: name.trim(),
+        icon,
+        isBoolean,
+        targetValue: isBoolean ? null : Number(targetValue) || null,
+        remindStart: s,
+        remindEnd: e,
+      };
+      const nextTitle = habitTaskTitle(payload.name);
+      if (editingId === null) {
+        const created = addLocalHabit(payload);
+        if (created) {
+          if (!tasks.some((t) => t.taskDate === todayKey && t.title === nextTitle)) {
+            addTask(nextTitle, "review", todayKey);
+          }
+          setHabits((prev) => [
+            ...prev,
+            { ...created, remindStart: created.remindStart ?? null, remindEnd: created.remindEnd ?? null },
+          ]);
+        }
+      } else {
+        const previous = habits.find((h) => h.id === editingId);
+        updateLocalHabit({ ...payload, id: editingId, clientId: previous?.clientId ?? null });
+        if (previous && previous.name.trim() !== payload.name) {
+          const linked = tasks.find((t) => t.taskDate === todayKey && t.title === habitTaskTitle(previous.name));
+          if (linked) renameTask(linked.id, nextTitle);
+        }
+        setHabits((prev) => prev.map((h) => (h.id === editingId ? { ...h, ...payload } : h)));
+      }
+      closeSheet();
+      haptics.success();
+      return;
+    }
+
     setSaving(true);
     try {
       // 有 editingId 就是编辑（PATCH），否则新建（POST）
@@ -291,8 +347,20 @@ const last7 = useMemo(() => {
         onPress: () => {
           void (async () => {
             try {
+              /** 未登录 / 本地新建（id 为负）：只动本地 store 与发件箱，不请求匿名 API */
+              if (!token || h.id < 0) {
+                removeLocalHabit(h.id, h.clientId ?? null);
+                const linkedLocal = tasks.find(
+                  (t) => t.taskDate === todayKey && t.title === habitTaskTitle(h.name) && !t.done
+                );
+                if (linkedLocal) removeTask(linkedLocal.id);
+                setHabits((prev) => prev.filter((x) => x.id !== h.id));
+                setLogs((prev) => prev.filter((l) => l.habitId !== h.id));
+                return;
+              }
               const r = await fetch(getApiUrl() + "/api/habits/" + h.id, { method: "DELETE", headers: headers() });
               if (!r.ok) throw new Error("删除失败");
+              removeLocalHabit(h.id, h.clientId ?? null);
               /** 只清理当天未完成的联动任务；已完成任务保留为当天记录 */
               const linked = tasks.find(
                 (t) => t.taskDate === todayKey && t.title === habitTaskTitle(h.name) && !t.done

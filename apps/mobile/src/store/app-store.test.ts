@@ -113,6 +113,69 @@ describe("local mutations queue pending changes", () => {
     });
   });
 
+  it("addLocalHabit 本地建习惯：负临时 id + clientId + habits CREATE 发件箱", () => {
+    const created = useAppStore.getState().addLocalHabit({
+      name: "  晨跑  ",
+      icon: "🏃",
+      isBoolean: false,
+      targetValue: 3,
+      unit: "km",
+      remindStart: "07:00",
+      remindEnd: "08:00",
+    });
+    if (!created) throw new Error("habit not created");
+    expect(created.id).toBeLessThan(0);
+    expect(created.name).toBe("晨跑");
+    expect(created.clientId).toBeTruthy();
+    expect(created.schedule).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(created.remindStart).toBe("07:00");
+
+    const s = useAppStore.getState();
+    expect(s.habits).toHaveLength(1);
+    expect(s.pendingChanges[0]).toMatchObject({
+      entityType: "habits",
+      entityId: created.clientId,
+      operation: "CREATE",
+      payload: expect.objectContaining({ name: "晨跑", remindStart: "07:00", targetValue: 3 }),
+    });
+
+    // 名称为空不建，返回 null，也不产生队列
+    expect(useAppStore.getState().addLocalHabit({ name: "   " })).toBeNull();
+    expect(useAppStore.getState().pendingChanges).toHaveLength(1);
+  });
+
+  it("updateLocalHabit 按 clientId 改名并排队 UPDATE，removeLocalHabit 排队 DELETE", () => {
+    const created = useAppStore.getState().addLocalHabit({ name: "喝水" });
+    if (!created) throw new Error("habit not created");
+    useAppStore.getState().setHabitLog(created.clientId!, "2026-12-04", 3);
+
+    useAppStore.getState().updateLocalHabit({
+      id: created.id,
+      clientId: created.clientId,
+      name: "喝水 8 杯",
+      remindStart: "09:00",
+    });
+    const updated = useAppStore.getState();
+    expect(updated.habits[0]).toMatchObject({ name: "喝水 8 杯", remindStart: "09:00" });
+    expect(updated.pendingChanges[0]).toMatchObject({
+      entityType: "habits",
+      entityId: created.clientId,
+      operation: "UPDATE",
+      payload: expect.objectContaining({ name: "喝水 8 杯" }),
+    });
+
+    useAppStore.getState().removeLocalHabit(created.id, created.clientId);
+    const removed = useAppStore.getState();
+    expect(removed.habits).toHaveLength(0);
+    expect(removed.habitLogs).toHaveLength(0);
+    expect(removed.pendingChanges[0]).toMatchObject({
+      entityType: "habits",
+      entityId: created.clientId,
+      operation: "DELETE",
+      payload: null,
+    });
+  });
+
   it("addTask 支持业务日期，renameTask 改名并排队同步", () => {
     useAppStore.getState().addTask("[习惯] 阅读", "review", "2026-12-03");
     const task = useAppStore.getState().tasks.find((t) => t.title === "[习惯] 阅读");

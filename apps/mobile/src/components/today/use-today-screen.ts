@@ -18,6 +18,8 @@ import { fetchHydration, fetchNutritionTarget } from "@/lib/wellbeing-client";
 import { toDaySummaryMap } from "@/lib/nutrition-views";
 import { localKey } from "@/lib/focus-series";
 import { loadLearningAttempts } from "@/lib/learning-progress";
+import { mergeLocalOnlyHabits } from "@/lib/habit-local-merge";
+import { waitForStoreHydration } from "@/lib/store-hydration";
 import { readCachedRoadmap } from "@/lib/roadmap";
 import { absoluteMediaUrl } from "@/lib/uploads";
 import { apiGetJson, apiRequest } from "@/lib/api-request";
@@ -244,7 +246,11 @@ export function useTodayScreen() {
       }
       const list: Habit[] = Array.isArray(res.data.habits) ? res.data.habits : [];
       const logs: HabitLog[] = Array.isArray(res.data.logs) ? res.data.logs : [];
-      setHabitRows(buildHabitRows(list, logs));
+      /** 云端为准，但保留本地新建、还没同步上云的习惯（未登录时接口会返回空列表） */
+      await waitForStoreHydration();
+      const local = useAppStore.getState();
+      const merged = mergeLocalOnlyHabits(list, logs, local.habits, local.habitLogs);
+      setHabitRows(buildHabitRows(merged.habits, merged.logs));
       habitApiHydratedRef.current = true;
     } catch {
       hydrateHabitsFromLocal();

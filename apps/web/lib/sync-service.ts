@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
 import { logger } from "@/lib/logger";
-import { exerciseTypeSchema } from "@learn-workbench/shared";
+import { exerciseTypeSchema, normalizeHabitTime } from "@learn-workbench/shared";
 import {
   SYNC_ENTITY_TYPES,
   SYNC_RECEIPT_REASONS,
@@ -422,17 +422,24 @@ async function applyHabits(client: PoolClient, uid: string, c: SyncChange, at: D
     ? [...new Set(p.schedule.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6))].sort((a, b) => a - b)
     : [0, 1, 2, 3, 4, 5, 6];
   const sortOrder = Math.max(0, Math.min(10000, Math.round(Number(p.sortOrder) || 0)));
+  /** 提醒时间段（迁移 043）：非法值一律落 null，与移动端/Web 表单同一套校验 */
+  const remindStart = normalizeHabitTime(p.remindStart);
+  const remindEnd = normalizeHabitTime(p.remindEnd);
   await client.query(
     `INSERT INTO habits
-       (user_id, client_id, name, icon, is_boolean, target_value, unit, schedule, color, sort_order, updated_at, deleted_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NULL)
+       (user_id, client_id, name, icon, is_boolean, target_value, unit, schedule, color, sort_order,
+        remind_start, remind_end, updated_at, deleted_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NULL)
      ON CONFLICT (user_id, client_id) WHERE user_id IS NOT NULL AND client_id IS NOT NULL
      DO UPDATE SET name = EXCLUDED.name, icon = EXCLUDED.icon, is_boolean = EXCLUDED.is_boolean,
        target_value = EXCLUDED.target_value, unit = EXCLUDED.unit, schedule = EXCLUDED.schedule,
-       color = EXCLUDED.color, sort_order = EXCLUDED.sort_order, updated_at = EXCLUDED.updated_at, deleted_at = NULL`,
+       color = EXCLUDED.color, sort_order = EXCLUDED.sort_order,
+       remind_start = EXCLUDED.remind_start, remind_end = EXCLUDED.remind_end,
+       updated_at = EXCLUDED.updated_at, deleted_at = NULL`,
     [
       uid, clientId, name, icon, isBoolean, targetValue, unit,
-      schedule.length > 0 ? schedule : [0, 1, 2, 3, 4, 5, 6], color, sortOrder, at,
+      schedule.length > 0 ? schedule : [0, 1, 2, 3, 4, 5, 6], color, sortOrder,
+      remindStart, remindEnd, at,
     ]
   );
   return true;
@@ -907,6 +914,8 @@ export function ledgerRowToChange(row: SyncChangeRow): SyncChange | null {
         unit: p.unit ?? null,
         schedule: Array.isArray(p.schedule) ? p.schedule.map(Number) : [0, 1, 2, 3, 4, 5, 6],
         color: p.color ?? null, sortOrder: p.sortOrder ?? p.sort_order,
+        remindStart: p.remindStart ?? p.remind_start ?? null,
+        remindEnd: p.remindEnd ?? p.remind_end ?? null,
       };
       break;
     case "habitLogs":

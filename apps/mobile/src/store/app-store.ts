@@ -99,6 +99,20 @@ export interface LocalHabit {
   updatedAt?: string;
 }
 
+/** 新建 / 编辑习惯时允许用户填写的字段（id / clientId 由 store 生成或沿用） */
+export interface LocalHabitInput {
+  name: string;
+  icon?: string | null;
+  isBoolean?: boolean;
+  targetValue?: number | null;
+  unit?: string | null;
+  schedule?: number[];
+  color?: string;
+  sortOrder?: number;
+  remindStart?: string | null;
+  remindEnd?: string | null;
+}
+
 /** 本地习惯打卡（habitLogs 实体；自然键 = 习惯 clientId + 日期） */
 export interface LocalHabitLog {
   entityId: string; // <habitClientId>|<YYYY-MM-DD>
@@ -181,6 +195,22 @@ interface AppState {
   renameTask: (id: number, title: string) => void;
   /** 删除任务并排队同步（删除习惯时清理当天未完成的联动任务） */
   removeTask: (id: number) => void;
+  /**
+   * 本地新建习惯并排队同步（本地优先）。
+   *
+   * 为什么必须先在本地建：未登录 / 离线时 `POST /api/habits` 要么 401，
+   * 要么落到「匿名 scope」——而匿名 scope 靠 Set-Cookie 识别，RN fetch 不留
+   * cookie，随后 GET 拿不到这条，用户就会看到「保存成功但列表还是空」。
+   * 所以习惯和任务一样：先落 store（带 clientId）+ 发件箱，联网后再由
+   * sync-engine 用 clientId 幂等补写到 habits 表。
+   *
+   * 返回写入后的本地习惯；名称为空时返回 null。
+   */
+  addLocalHabit: (input: LocalHabitInput) => LocalHabit | null;
+  /** 本地编辑习惯（按 clientId 寻址，缺失时退回 id）并排队同步 */
+  updateLocalHabit: (input: LocalHabitInput & { clientId?: string | null; id: number }) => void;
+  /** 本地删除习惯（服务端为软删除）并排队同步；打卡记录保留在云端，不再计入统计 */
+  removeLocalHabit: (id: number, clientId?: string | null) => void;
   /**
    * 本地写习惯打卡并排队同步。
    * entityId = `<habitClientId>|<YYYY-MM-DD>`；value <= 0 表示删除当天记录。
@@ -393,6 +423,116 @@ export const useAppStore = create<AppState>()(
             pendingChanges: [change, ...s.pendingChanges],
           };
         }),
+
+      addLocalHabit: (input) => {
+        const name = input.name.trim().slice(0, 60);
+        if (!name) return null;
+        const now = new Date().toISOString();
+        const clientId = uid();
+        const schedule =
+          Array.isArray(input.schedule) && input.schedule.length > 0
+            ? [...new Set(input.schedule.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort((a, b) => a - b)
+            : [0, 1, 2, 3, 4, 5, 6];
+        const isBoolean = input.isBoolean ?? true;
+        const targetValue = isBoolean ? null : (input.targetValue ?? null);
+        /** 本地临时 id 取负数：与服务器自增 id 不会撞，页面 key / 日志关联都可用 */
+        const base: LocalHabit = {
+          id: -Date.now(),
+          clientId,
+          name,
+          icon: input.icon ?? null,
+          isBoolean,
+          targetValue,
+          unit: input.unit ?? null,
+          schedule: schedule.length > 0 ? schedule : [0, 1, 2, 3, 4, 5, 6],
+          color: input.color ?? "#6366f1",
+          sortOrder: input.sortOrder ?? 0,
+          remindStart: input.remindStart ?? null,
+          remindEnd: input.remindEnd ?? null,
+          updatedAt: now,
+        };
+        set((s) => {
+          const habit: LocalHabit = { ...base, sortOrder: input.sortOrder ?? s.habits.length };
+          const change: PendingChange = {
+            changeId: uid(),
+            ownerUserId: s.ownerUserId,
+            entityType: "habits",
+            entityId: clientId,
+            operation: "CREATE",
+            version: 1,
+            payload: { ...habit },
+            updatedAt: now,
+          };
+          return { habits: [...s.habits, habit], pendingChanges: [change, ...s.pendingChanges] };
+        });
+        return base;
+      },
+
+      updateLocalHabit: (input) => {
+        const name = input.name.trim().slice(0, 60);
+        if (!name) return;
+        const now = new Date().toISOString();
+        set((s) => {
+          const idx = s.habits.findIndex((h) => (input.clientId ? h.clientId === input.clientId : h.id === input.id));
+          if (idx < 0) return s;
+          const prev = s.habits[idx];
+          const isBoolean = input.isBoolean ?? prev.isBoolean;
+          const next: LocalHabit = {
+            ...prev,
+            name,
+            icon: input.icon ?? prev.icon,
+            isBoolean,
+            targetValue: isBoolean ? null : (input.targetValue ?? prev.targetValue),
+            unit: input.unit ?? prev.unit,
+            schedule: input.schedule && input.schedule.length > 0 ? input.schedule : prev.schedule,
+            color: input.color ?? prev.color,
+            sortOrder: input.sortOrder ?? prev.sortOrder,
+            remindStart: input.remindStart ?? prev.remindStart,
+            remindEnd: input.remindEnd ?? prev.remindEnd,
+            updatedAt: now,
+          };
+          const change: PendingChange = {
+            changeId: uid(),
+            ownerUserId: s.ownerUserId,
+            entityType: "habits",
+            entityId: next.clientId || "srv-" + next.id,
+            operation: "UPDATE",
+            version: 1,
+            payload: { ...next },
+            updatedAt: now,
+          };
+          return {
+            habits: s.habits.map((h, i) => (i === idx ? next : h)),
+            pendingChanges: [change, ...s.pendingChanges],
+          };
+        });
+      },
+
+      removeLocalHabit: (id, clientId) => {
+        const now = new Date().toISOString();
+        set((s) => {
+          const target = s.habits.find((h) => (clientId ? h.clientId === clientId : h.id === id));
+          if (!target) return s;
+          const entityId = target.clientId || "srv-" + target.id;
+          const change: PendingChange = {
+            changeId: uid(),
+            ownerUserId: s.ownerUserId,
+            entityType: "habits",
+            entityId,
+            operation: "DELETE",
+            version: 1,
+            payload: null,
+            updatedAt: now,
+          };
+          /** 本地同时清掉它的打卡缓存；云端软删除后历史仍保留，只是不再计入统计 */
+          const cid = target.clientId;
+          return {
+            habits: s.habits.filter((h) => h !== target),
+            habitLogs: cid ? s.habitLogs.filter((l) => l.habitClientId !== cid) : s.habitLogs,
+            pendingChanges: [change, ...s.pendingChanges],
+          };
+        });
+      },
 
       setHabitLog: (habitClientId, logDate, value, note) =>
         set((s) => {
